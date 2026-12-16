@@ -7,6 +7,7 @@
 
 ## [0.2.0] - 2026-10-29
 ### Changed
+- Scope calibration by human and match pending feedback to existing exchange attribution. Identified feedback cannot consume legacy unattributed receipts; callers must pass matching identity and applied exchange context.
 - Preserve partner identity in serialized trust state. Older readers that discard this identity are not safe rollback targets for scoped trust data.
 ### Fixed
 - Reject ambiguous and duplicate feedback; evaluate against prior baselines and prioritize explicit corrections over weak timing/length cues.
