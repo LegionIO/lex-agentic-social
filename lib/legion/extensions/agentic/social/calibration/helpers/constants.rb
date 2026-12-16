@@ -26,7 +26,7 @@ module Legion
               HISTORY_TAG_PREFIX = (TAG_PREFIX + ['history']).freeze
 
               POSITIVE_PATTERNS = /\b(thanks|perfect|exactly|great|good|helpful|nice|yes)\b/i
-              NEGATIVE_PATTERNS = /\b(no|wrong|not what|stop|don't|didn't ask|incorrect)\b/i
+              NEGATIVE_PATTERNS = /\b(wrong|not what|stop|didn't ask|incorrect)\b/i
 
               SIGNAL_WEIGHTS = {
                 explicit_feedback: 0.35,

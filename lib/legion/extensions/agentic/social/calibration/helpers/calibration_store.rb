@@ -162,6 +162,8 @@ module Legion
                 end
 
                 score += Constants::SIGNAL_WEIGHTS[:direct_address] if observation[:direct_address]
+                score -= Constants::SIGNAL_WEIGHTS[:continuation] if observation[:continuation] == false
+                score += Constants::SIGNAL_WEIGHTS[:continuation] if observation[:continuation] == true
 
                 ((score + 1.0) / 2.0).clamp(0.0, 1.0)
               end

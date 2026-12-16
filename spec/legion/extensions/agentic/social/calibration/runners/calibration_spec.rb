@@ -6,6 +6,54 @@ RSpec.describe Legion::Extensions::Agentic::Social::Calibration::Runners::Calibr
   let(:client) { Legion::Extensions::Agentic::Social::Calibration::Client.new }
 
   describe '#update_calibration' do
+    ['No worries, thanks!', 'Thanks! No worries.', "Perfect, don't change anything", "Don't change anything, perfect!"].each do |content|
+      it "rewards praise without treating bare negation as correction: #{content}" do
+        client.record_advisory_meta(advisory_id: 'praise', advisory_types: [:tone_adjustment])
+        result = client.update_calibration(observation: { content: content })
+
+        expect(result[:reaction_score]).to eq(0.675)
+        expect(result[:deltas].first[:confidence]).to eq(0.25)
+        expect(result[:weights]['tone_adjustment']).to be_within(0.000001).of(0.504375)
+        expect(client.calibration_weights[:weights]).to eq(result[:weights])
+      end
+    end
+
+    ['thanks, but that is wrong', 'wrong, but thanks'].each do |content|
+      it "preserves explicit correction regardless of praise ordering: #{content}" do
+        client.record_advisory_meta(advisory_id: 'correction', advisory_types: [:tone_adjustment])
+        result = client.update_calibration(observation: { content: content, latency: 1, content_length: 100, direct_address: true })
+
+        expect(result[:reaction_score]).to eq(0.325)
+        expect(result[:deltas].first[:confidence]).to eq(1.0)
+        expect(result[:weights]['tone_adjustment']).to be_within(0.000001).of(0.4825)
+      end
+    end
+    it 'applies a negative implicit continuation signal to the calibration weight' do
+      client.record_advisory_meta(advisory_id: 'implicit-negative', advisory_types: [:tone_adjustment])
+      result = client.update_calibration(observation: { content: 'I see', continuation: false })
+
+      expect(result[:reaction_score]).to eq(0.425)
+      expect(result[:deltas].first[:confidence]).to eq(0.25)
+      expect(result[:weights]['tone_adjustment']).to be_within(0.000001).of(0.498125)
+    end
+
+    it 'keeps an affirmative continuation signal positive' do
+      client.record_advisory_meta(advisory_id: 'implicit-positive', advisory_types: [:tone_adjustment])
+      result = client.update_calibration(observation: { content: 'I see', continuation: true })
+
+      expect(result[:reaction_score]).to eq(0.575)
+      expect(result[:deltas].first[:confidence]).to eq(0.25)
+      expect(result[:weights]['tone_adjustment']).to be_within(0.000001).of(0.501875)
+    end
+    it 'keeps omitted continuation evidence neutral' do
+      client.record_advisory_meta(advisory_id: 'implicit-neutral', advisory_types: [:tone_adjustment])
+      result = client.update_calibration(observation: { content: 'I see' })
+
+      expect(result[:reaction_score]).to eq(0.5)
+      expect(result[:deltas].first[:confidence]).to eq(0.25)
+      expect(result[:weights]['tone_adjustment']).to eq(0.5)
+    end
+
     it 'skips when no observation' do
       result = client.update_calibration
       expect(result[:skipped]).to eq(:no_observation)
