@@ -3,10 +3,10 @@
 ## [0.2.1] - 2026-12-16
 ### Fixed
 - Correct calibration reaction scoring for mixed positive/negative wording and signed implicit continuation signals.
+- Apply signed latency and message-length evidence around partner baselines, while leaving omitted and threshold signals neutral.
 
 ## [0.2.0] - 2026-10-29
 ### Changed
-- Scope calibration by human and match pending feedback to existing exchange attribution. Identified feedback cannot consume legacy unattributed receipts; callers must pass matching identity and applied exchange context.
 - Preserve partner identity in serialized trust state. Older readers that discard this identity are not safe rollback targets for scoped trust data.
 ### Fixed
 - Reject ambiguous and duplicate feedback; evaluate against prior baselines and prioritize explicit corrections over weak timing/length cues.

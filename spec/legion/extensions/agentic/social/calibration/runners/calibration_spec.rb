@@ -53,6 +53,35 @@ RSpec.describe Legion::Extensions::Agentic::Social::Calibration::Runners::Calibr
       expect(result[:deltas].first[:confidence]).to eq(0.25)
       expect(result[:weights]['tone_adjustment']).to eq(0.5)
     end
+    it 'lowers calibration for slow and short producer-shaped observations' do
+      client.update_calibration(observation: { content: 'baseline', latency: 100, content_length: 100 })
+      client.record_advisory_meta(advisory_id: 'implicit-negative-baseline', advisory_types: [:tone_adjustment])
+      result = client.update_calibration(observation: { content: 'I see', latency: 200, content_length: 25 })
+
+      expect(result[:reaction_score]).to eq(0.325)
+      expect(result[:deltas].first[:confidence]).to eq(0.75)
+      expect(result[:weights]['tone_adjustment']).to be_within(0.000001).of(0.486875)
+    end
+
+    it 'raises calibration for fast and long producer-shaped observations' do
+      client.update_calibration(observation: { content: 'baseline', latency: 100, content_length: 100 })
+      client.record_advisory_meta(advisory_id: 'implicit-positive-baseline', advisory_types: [:tone_adjustment])
+      result = client.update_calibration(observation: { content: 'I see', latency: 50, content_length: 100 })
+
+      expect(result[:reaction_score]).to eq(0.675)
+      expect(result[:deltas].first[:confidence]).to eq(0.75)
+      expect(result[:weights]['tone_adjustment']).to be_within(0.000001).of(0.513125)
+    end
+
+    it 'keeps producer-shaped baseline thresholds neutral' do
+      client.update_calibration(observation: { content: 'baseline', latency: 100, content_length: 100 })
+      client.record_advisory_meta(advisory_id: 'implicit-threshold', advisory_types: [:tone_adjustment])
+      result = client.update_calibration(observation: { content: 'I see', latency: 150, content_length: 50 })
+
+      expect(result[:reaction_score]).to eq(0.5)
+      expect(result[:deltas].first[:confidence]).to eq(0.75)
+      expect(result[:weights]['tone_adjustment']).to eq(0.5)
+    end
 
     it 'skips when no observation' do
       result = client.update_calibration

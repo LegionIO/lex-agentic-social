@@ -204,12 +204,13 @@ RSpec.describe Legion::Extensions::Agentic::Social::Calibration::Helpers::Calibr
       expect(store.calibration_weights['tone_adjustment']).to be < 0.5
     end
 
-    it 'does not treat delayed terse replies as negative evidence' do
+    it 'treats genuinely delayed terse replies as negative implicit evidence' do
       store.update_baseline(latency: 2, length: 100)
       store.record_advisory(advisory_id: 'delayed', advisory_types: [:tone_adjustment])
       result = store.evaluate_reaction(observation: { content: 'ok', latency: 500, content_length: 2 })
-      expect(result[:reaction_score]).to eq(0.5)
-      expect(store.calibration_weights['tone_adjustment']).to eq(0.5)
+      expect(result[:reaction_score]).to eq(0.325)
+      expect(result[:deltas].first[:confidence]).to eq(0.75)
+      expect(store.calibration_weights['tone_adjustment']).to be_within(0.000001).of(0.486875)
     end
 
     it 'expires old receipts without discarding a fresh exchange' do
@@ -268,12 +269,14 @@ RSpec.describe Legion::Extensions::Agentic::Social::Calibration::Helpers::Calibr
       expect(parsed[:baselines][:avg_latency]).to be_between(2.0, 4.0)
     end
 
-    it 'does not turn missing measurements into a zero baseline' do
+    it 'keeps baseline threshold signals neutral' do
       store.update_baseline(latency: 10, length: 100)
       store.update_baseline(latency: nil, length: nil)
       store.record_advisory(advisory_id: 'baseline', advisory_types: [:tone_adjustment])
-      result = store.evaluate_reaction(observation: { latency: 7.5, content_length: 48 })
-      expect(result[:reaction_score]).to eq(0.6)
+      result = store.evaluate_reaction(observation: { latency: 15, content_length: 50 })
+      expect(result[:reaction_score]).to eq(0.5)
+      expect(result[:deltas].first[:confidence]).to eq(0.5)
+      expect(store.calibration_weights['tone_adjustment']).to eq(0.5)
     end
   end
 

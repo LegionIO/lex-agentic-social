@@ -153,12 +153,12 @@ module Legion
 
                 if @partner_baselines['avg_latency']&.positive? && observation[:latency]
                   ratio = observation[:latency].to_f / @partner_baselines['avg_latency']
-                  score += Constants::SIGNAL_WEIGHTS[:response_latency] if ratio < 0.8
+                  score += Constants::SIGNAL_WEIGHTS[:response_latency] * calibration_response_latency_signal(ratio)
                 end
 
                 if @partner_baselines['avg_length'] && observation[:content_length]
                   ratio = observation[:content_length].to_f / [@partner_baselines['avg_length'], 1].max
-                  score += Constants::SIGNAL_WEIGHTS[:message_length] if ratio > 0.5
+                  score += Constants::SIGNAL_WEIGHTS[:message_length] * calibration_message_length_signal(ratio)
                 end
 
                 score += Constants::SIGNAL_WEIGHTS[:direct_address] if observation[:direct_address]
@@ -166,6 +166,20 @@ module Legion
                 score += Constants::SIGNAL_WEIGHTS[:continuation] if observation[:continuation] == true
 
                 ((score + 1.0) / 2.0).clamp(0.0, 1.0)
+              end
+
+              def calibration_response_latency_signal(ratio)
+                return 1.0 if ratio < 0.8
+                return -1.0 if ratio > 1.5
+
+                0.0
+              end
+
+              def calibration_message_length_signal(ratio)
+                return 1.0 if ratio > 0.5
+                return -1.0 if ratio < 0.5
+
+                0.0
               end
 
               def compute_confidence(observation)
