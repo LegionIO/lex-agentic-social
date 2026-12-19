@@ -126,54 +126,54 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel d
   describe '.composite_score' do
     it 'returns the arithmetic mean of dimension values' do
       dims = { reliability: 0.8, competence: 0.6, integrity: 0.4, benevolence: 0.2 }
-      expect(described_class.composite_score(dims)).to be_within(0.0001).of(0.5)
+      expect(described_class.composite_score(dimensions: dims)).to be_within(0.0001).of(0.5)
     end
 
     it 'returns 1.0 when all dimensions are 1.0' do
       dims = described_class::TRUST_DIMENSIONS.to_h { |d| [d, 1.0] }
-      expect(described_class.composite_score(dims)).to eq(1.0)
+      expect(described_class.composite_score(dimensions: dims)).to eq(1.0)
     end
 
     it 'returns 0.0 when all dimensions are 0.0' do
       dims = described_class::TRUST_DIMENSIONS.to_h { |d| [d, 0.0] }
-      expect(described_class.composite_score(dims)).to eq(0.0)
+      expect(described_class.composite_score(dimensions: dims)).to eq(0.0)
     end
 
     it 'returns NEUTRAL_TRUST for freshly initialized dimensions' do
       dims = described_class::TRUST_DIMENSIONS.to_h { |d| [d, described_class::NEUTRAL_TRUST] }
-      expect(described_class.composite_score(dims)).to eq(described_class::NEUTRAL_TRUST)
+      expect(described_class.composite_score(dimensions: dims)).to eq(Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::NEUTRAL_TRUST)
     end
 
     it 'returns 0.0 for an empty dimensions hash' do
-      expect(described_class.composite_score({})).to eq(0.0)
+      expect(described_class.composite_score(dimensions: {})).to eq(0.0)
     end
   end
 
   describe '.clamp' do
     it 'returns the value when within range' do
-      expect(described_class.clamp(0.5)).to eq(0.5)
+      expect(described_class.clamp(value: 0.5)).to eq(0.5)
     end
 
     it 'clamps to 0.0 when value is negative' do
-      expect(described_class.clamp(-0.1)).to eq(0.0)
+      expect(described_class.clamp(value: -0.1)).to eq(0.0)
     end
 
     it 'clamps to 1.0 when value exceeds 1.0' do
-      expect(described_class.clamp(1.5)).to eq(1.0)
+      expect(described_class.clamp(value: 1.5)).to eq(1.0)
     end
 
     it 'returns exactly 0.0 at the lower boundary' do
-      expect(described_class.clamp(0.0)).to eq(0.0)
+      expect(described_class.clamp(value: 0.0)).to eq(0.0)
     end
 
     it 'returns exactly 1.0 at the upper boundary' do
-      expect(described_class.clamp(1.0)).to eq(1.0)
+      expect(described_class.clamp(value: 1.0)).to eq(1.0)
     end
 
     it 'accepts custom min/max bounds' do
-      expect(described_class.clamp(5.0, 0.0, 10.0)).to eq(5.0)
-      expect(described_class.clamp(15.0, 0.0, 10.0)).to eq(10.0)
-      expect(described_class.clamp(-1.0, 0.0, 10.0)).to eq(0.0)
+      expect(described_class.clamp(value: 5.0, min: 0.0, max: 10.0)).to eq(5.0)
+      expect(described_class.clamp(value: 15.0, min: 0.0, max: 10.0)).to eq(10.0)
+      expect(described_class.clamp(value: -1.0, min: 0.0, max: 10.0)).to eq(0.0)
     end
   end
 end

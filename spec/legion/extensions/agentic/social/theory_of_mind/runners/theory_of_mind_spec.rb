@@ -70,18 +70,35 @@ RSpec.describe Legion::Extensions::Agentic::Social::TheoryOfMind::Runners::Theor
 
   describe '#record_outcome' do
     before do
-      host.observe_agent(agent_id: :a1, observations: { domain: :x, belief: 'y', confidence: 0.5 })
+      host.observe_agent(agent_id: :a1, observations: { action: :read_status })
     end
 
     it 'returns success with updated accuracy' do
-      result = host.record_outcome(agent_id: :a1, outcome: :correct)
+      prediction = host.predict_behavior(agent_id: :a1)
+      result = host.record_outcome(agent_id: :a1, prediction_id: prediction.fetch(:prediction_id), outcome: :correct)
       expect(result[:success]).to be true
       expect(result[:accuracy]).to be > 0.5
     end
 
     it 'accepts string outcomes' do
-      result = host.record_outcome(agent_id: :a1, outcome: 'incorrect')
+      prediction = host.predict_behavior(agent_id: :a1)
+      result = host.record_outcome(agent_id: :a1, prediction_id: prediction.fetch(:prediction_id), outcome: 'incorrect')
       expect(result[:success]).to be true
+      expect(result[:accuracy]).to be < 0.5
+    end
+
+    it 'resolves the exact prediction once, even when the older one finishes last' do
+      first = host.predict_behavior(agent_id: :a1).fetch(:prediction_id)
+      second = host.predict_behavior(agent_id: :a1).fetch(:prediction_id)
+      host.observe_agent(agent_id: :a2, observations: { action: :read_status })
+      expect(host.record_outcome(agent_id: :a2, prediction_id: second, outcome: :correct)).to have_key(:error)
+      expect(host.record_outcome(agent_id: :a1, prediction_id: second, outcome: :incorrect)).to include(success: true)
+      expect(mental_tracker.pending_prediction(agent_id: :a1)).to include(prediction_id: first)
+      expect(host.record_outcome(agent_id: :a1, prediction_id: second, outcome: :correct)).to have_key(:error)
+      expect(host.record_outcome(agent_id: :a1, prediction_id: first, outcome: :correct)).to include(success: true)
+      expect(mental_tracker.pending_prediction(agent_id: :a1)).to be_nil
+      expect(mental_tracker.agent_models[:a1].interaction_count).to eq(2)
+      expect(mental_tracker.agent_models[:a2].interaction_count).to eq(0)
     end
 
     it 'returns error for unknown agent' do
@@ -248,20 +265,28 @@ RSpec.describe Legion::Extensions::Agentic::Social::TheoryOfMind::Runners::Theor
       expect(intention).not_to be_nil
     end
 
-    it 'validates pending predictions when human_observations arrive' do
+    it 'keeps a prediction pending across ordinary human contact without treating channel use as a preference' do
       # First seed a prediction
       mental_tracker.update_belief(agent_id: 'bob', domain: :task, content: 'coding', confidence: 0.8)
       mental_tracker.infer_intention(agent_id: 'bob', action: :communicate, confidence: :likely)
-      mental_tracker.predict_behavior(agent_id: 'bob', context: {})
-      initial_log_size = mental_tracker.prediction_log.size
+      prediction = mental_tracker.predict_behavior(agent_id: 'bob', context: {})
 
       obs = [
         { identity: 'bob', bond_role: :known, channel: :cli,
           content_type: :text, content_length: 20, direct_address: false, timestamp: Time.now.utc }
       ]
       host.update_theory_of_mind(tick_results: {}, human_observations: obs)
-      # prediction log may grow or model accuracy may change; at minimum no error
-      expect(mental_tracker.prediction_log.size).to be >= initial_log_size
+      model = mental_tracker.agent_models['bob']
+      expect(model.prediction_accuracy).to eq(0.5)
+      expect(model.interaction_count).to eq(0)
+      expect(model.beliefs).not_to have_key(:channel_preference)
+      expect(mental_tracker.pending_prediction(agent_id: 'bob')).to include(prediction_id: prediction[:prediction_id])
+    end
+
+    it 'rejects empty, tool and differently owned human observations in scoped ticks' do
+      observations = [{ identity: ' ' }, { identity: 'other' }, { identity: 'owner', source_type: :tool }]
+      host.update_theory_of_mind(identity: 'owner', human_observations: observations)
+      expect(mental_tracker.agents_tracked).to eq(0)
     end
   end
 end

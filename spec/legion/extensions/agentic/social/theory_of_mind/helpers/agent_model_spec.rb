@@ -168,23 +168,23 @@ RSpec.describe Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Agent
   describe '#update_prediction_accuracy' do
     it 'increases accuracy on correct predictions' do
       initial = model.prediction_accuracy
-      model.update_prediction_accuracy(:correct)
+      model.update_prediction_accuracy(outcome: :correct)
       expect(model.prediction_accuracy).to be > initial
     end
 
     it 'decreases accuracy on incorrect predictions' do
       initial = model.prediction_accuracy
-      model.update_prediction_accuracy(:incorrect)
+      model.update_prediction_accuracy(outcome: :incorrect)
       expect(model.prediction_accuracy).to be < initial
     end
 
     it 'increments interaction count' do
-      model.update_prediction_accuracy(:correct)
+      model.update_prediction_accuracy(outcome: :correct)
       expect(model.interaction_count).to eq(1)
     end
 
     it 'ignores unknown outcomes' do
-      model.update_prediction_accuracy(:nonsense)
+      model.update_prediction_accuracy(outcome: :nonsense)
       expect(model.interaction_count).to eq(0)
     end
   end

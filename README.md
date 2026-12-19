@@ -1,73 +1,99 @@
 # lex-agentic-social
 
-Domain consolidation gem for social cognition, governance, and multi-agent interaction. Bundles 17 sub-modules into one loadable unit under `Legion::Extensions::Agentic::Social`.
-
-## Overview
-
-**Gem**: `lex-agentic-social`
-**Version**: 0.2.0
-**Namespace**: `Legion::Extensions::Agentic::Social`
+Version 0.2.3 brings social cognition, governance and multi-agent interaction together under `Legion::Extensions::Agentic::Social`.
 
 ## Sub-Modules
 
 | Sub-Module | Purpose |
 |---|---|
-| `Social::Social` | Group membership, multi-dimensional reputation, reciprocity, norm violations |
-| `Social::TheoryOfMind` | BDI model — belief/desire/intention tracking, false-belief detection |
-| `Social::Mentalizing` | Mentalizing network — tracking of mentalizing capacity |
-| `Social::SocialLearning` | Learning by observation — vicarious reinforcement |
-| `Social::PerspectiveShifting` | Deliberate perspective adoption |
-| `Social::Trust` | Domain-scoped trust scores — asymmetric reinforcement and decay |
-| `Social::Conflict` | Conflict registration, severity-based posture, optional LLM resolution |
-| `Social::Conscience` | Internalized moral compass — guilt/pride signal generation |
-| `Social::Consent` | Four-tier consent gradient with earned autonomy, HITL gate |
-| `Social::MoralReasoning` | Six Haidt foundations, six Kohlberg stages, six ethical frameworks |
-| `Social::Governance` | Four-layer governance — council proposals, quorum voting, action validation |
-| `Social::JointAttention` | Shared attention between agents — coordinating focus |
-| `Social::Mirror` | Mirror neuron analog — action observation, simulation, and resonance decay |
-| `Social::MirrorSystem` | Extended mirror system with resonance-based familiarity tracking |
-| `Social::Entrainment` | Rhythmic synchronization between agents |
-| `Social::Symbiosis` | Mutually beneficial cognitive partnerships |
-| `Social::Apprenticeship` | Expert-novice learning relationships |
+| `Legion::Extensions::Agentic::Social::Calibration` | Match human feedback to delivered adjustments |
+| `Legion::Extensions::Agentic::Social::Attachment` | Track relationship state |
+| `Legion::Extensions::Agentic::Social::Initiative` | Check whether a clarification is eligible |
+| `Legion::Extensions::Agentic::Social::Social` | Group membership, multi-dimensional reputation, reciprocity, norm violations |
+| `Legion::Extensions::Agentic::Social::TheoryOfMind` | BDI model — belief/desire/intention tracking, false-belief detection |
+| `Legion::Extensions::Agentic::Social::Mentalizing` | Mentalizing network — tracking of mentalizing capacity |
+| `Legion::Extensions::Agentic::Social::SocialLearning` | Learning by observation — vicarious reinforcement |
+| `Legion::Extensions::Agentic::Social::PerspectiveShifting` | Deliberate perspective adoption |
+| `Legion::Extensions::Agentic::Social::Trust` | Domain-scoped trust scores — asymmetric reinforcement and decay |
+| `Legion::Extensions::Agentic::Social::Conflict` | Conflict registration, severity-based posture, optional LLM resolution |
+| `Legion::Extensions::Agentic::Social::Conscience` | Internalized moral compass — guilt/pride signal generation |
+| `Legion::Extensions::Agentic::Social::Consent` | Four-tier consent gradient with earned autonomy, HITL gate |
+| `Legion::Extensions::Agentic::Social::MoralReasoning` | Six Haidt foundations, six Kohlberg stages, six ethical frameworks |
+| `Legion::Extensions::Agentic::Social::Governance` | Four-layer governance — council proposals, quorum voting, action validation |
+| `Legion::Extensions::Agentic::Social::JointAttention` | Shared attention between agents — coordinating focus |
+| `Legion::Extensions::Agentic::Social::Mirror` | Mirror neuron analog — action observation, simulation, and resonance decay |
+| `Legion::Extensions::Agentic::Social::MirrorSystem` | Extended mirror system with resonance-based familiarity tracking |
+| `Legion::Extensions::Agentic::Social::Entrainment` | Rhythmic synchronization between agents |
+| `Legion::Extensions::Agentic::Social::Symbiosis` | Mutually beneficial cognitive partnerships |
+| `Legion::Extensions::Agentic::Social::Apprenticeship` | Expert-novice learning relationships |
+
+## Learning from a partner
+
+Use `Legion::Extensions::Agentic::Social::Calibration.feedback` on a single verified human turn. It is a deterministic classifier. The caller owns authentication, conversation history reconciliation, and approval to learn. Pass source and content types through from the original frame. A classification alone cannot establish which action was useful.
+
+```ruby
+require 'legion/extensions/agentic/social/calibration'
+
+Legion::Extensions::Agentic::Social::Calibration.feedback(content: 'No failures, thanks.')                  # :neutral
+Legion::Extensions::Agentic::Social::Calibration.feedback(content: 'Wrong answer.')                         # :negative
+Legion::Extensions::Agentic::Social::Calibration.feedback(content: 'No, lead with the rollback test.')      # :correction
+Legion::Extensions::Agentic::Social::Calibration.feedback(content: 'That was helpful.')                     # :positive
+Legion::Extensions::Agentic::Social::Calibration.feedback(content: 'Perfect!', source_type: :tool)           # :neutral
+```
+
+Use the trusted `agent_id:` and `identity:` together for multi-instance calibration. Supply the actual delivered source IDs, then report the matching conversation, exchange and advisory. A correction can reduce support for a delivered adjustment. Only the partner model may decide whether the replacement applies beyond this conversation.
+
+```ruby
+runner = Legion::Extensions::Agentic::Social::Calibration::Client.new
+reply = { advisory_id: 'advice-1', conversation_id: 'conversation-1', exchange_id: 'turn-1' }
+receipt = reply.merge(delivery_status: :returned, adjustment_ids: ['format-1'])
+runner.record_advisory_meta(
+  agent_id: 'agent-a', identity: 'principal-a', advisory_id: reply[:advisory_id],
+  advisory_types: [:format_adjustment], applied: receipt
+)
+runner.update_calibration(agent_id: 'agent-a', identity: 'principal-a', observation: reply.merge(content: 'That was helpful.'))
+runner.calibration_weights(agent_id: 'agent-a', identity: 'principal-a')
+```
+
+Unmatched, ambiguous or nonhuman replies cannot change weights. Calibration retains a bounded, process-local receipt index. The GAIA response journal owns cross-process deduplication and delivery. The legacy partner sync, LLM extraction and global promotion methods return `:skipped` with `:private_partner_data` and never send relationship history elsewhere.
+
+For Theory of Mind, retain the `prediction_id` from `predict_behavior` and pass it with the original `agent_id` to `record_outcome`. Only an explicit observed outcome updates a pending prediction with an action. Incoming conversation leaves pending predictions unchanged.
+
+Use `partner_identity:` on trust updates and lookups for a specific partner. The default deployment snapshot excludes these ratings. Existing deployment-wide consent and peer trust cannot supply a private calibration outcome.
+
+### Optional clarification
+
+`Legion::Extensions::Agentic::Social::Initiative.evaluate` evaluates one relevant Memory hypothesis for the current answer. The caller supplies a verified `agent_id`, the relationship digest as `identity`, the `hypothesis`, an explicit boolean `enabled`, the epoch time `now` and the already scoped `history`. The result contains only `eligible`, `reason` and an optional `retry_at` deadline. The ordinary answer provider owns any wording in the person's language.
+
+Record delivered exposures as `asked`, with a hashed concept `id`, hashed topic `domain` and epoch `at`. Space questions one day apart across the relationship and one week apart per topic. A dismissal or correction suppresses the topic for 30 days. A decline or unwanted suggestion blocks the topic. Withdrawal blocks the relationship until explicitly re-enabled. GAIA owns persistence, consent and the history bound. Missing, malformed or excessive history suppresses clarification. The policy cannot send a message or authorize an action.
 
 ## Actors
 
-9 actors handle autonomous background processing:
+The gem defines nine periodic actors.
 
-- `Social::Conflict::Actors::StaleCheck` — every 3600s, checks for stale conflicts
-- `Social::Consent::Actors::TierEvaluation` — every 3600s, evaluates and applies consent tiers
-- `Social::Governance::Actors::ShadowAiScan` — interval actor, scans for shadow AI activity
-- `Social::Governance::Actors::VoteTimeout` — every 300s, times out expired proposals
-- `Social::JointAttention::Actors::Decay` — interval actor, decays joint attention focus
-- `Social::Mentalizing::Actors::Decay` — interval actor, decays mentalizing model confidence
-- `Social::Mirror::Actor::ResonanceDecay` — every 120s, decays resonance on observed actions
-- `Social::MirrorSystem::Actors::Decay` — interval actor, decays mirror system activation
-- `Social::Trust::Actors::Decay` — every 300s, decays all trust scores
+- `Legion::Extensions::Agentic::Social::Conflict::Actor::StaleCheck` — every 3600s, checks for stale conflicts
+- `Legion::Extensions::Agentic::Social::Consent::Actor::TierEvaluation` — every 3600s, evaluates and applies consent tiers
+- `Legion::Extensions::Agentic::Social::Governance::Actor::ShadowAiScan` — every 86,400s, scans for shadow AI activity
+- `Legion::Extensions::Agentic::Social::Governance::Actor::VoteTimeout` — every 300s, times out expired proposals
+- `Legion::Extensions::Agentic::Social::JointAttention::Actor::Decay` — every 120s, decays joint attention focus
+- `Legion::Extensions::Agentic::Social::Mentalizing::Actor::Decay` — every 300s, decays mentalizing model confidence
+- `Legion::Extensions::Agentic::Social::Mirror::Actor::ResonanceDecay` — every 120s, decays resonance on observed actions
+- `Legion::Extensions::Agentic::Social::MirrorSystem::Actor::Decay` — every 120s, decays mirror system activation
+- `Legion::Extensions::Agentic::Social::Trust::Actor::Decay` — every 300s, decays all trust scores
 
 ## Safety Notes
 
-`Social::Consent` governs whether actions require human approval — the HITL gate must not be bypassed. `Social::Governance` provides the council approval mechanism used by `Defense::Extinction` for containment escalation.
+`Legion::Extensions::Agentic::Social::Consent` governs whether actions require human approval — the HITL gate must not be bypassed. `Legion::Extensions::Agentic::Social::Governance` provides the council approval mechanism used by the extinction protocol for containment escalation.
 
-## Scoped calibration and trust
+## Compatibility and persistence
 
-Pass a verified `identity:` when recording an advisory, or include it in the
-existing `applied:` hash. Carry the same identity and available `exchange_id`
-or `conversation_id` into the feedback observation. Multiple pending
-advisories are matched by this attribution; ambiguous, mismatched, expired,
-or repeated feedback cannot reinforce another response.
+For GAIA, always pass both `agent_id:` and `identity:` directly. Delivery receipts require a matching advisory ID, conversation and exchange when present, and at least one applied source. Timing, message length and continued contact cannot move these weights.
 
-`Calibration::Client.new(calibration_registry: registry)` shares an explicitly
-owned registry across clients. Without injection, clients remain independent.
-Legacy unscoped receipts only accept unscoped feedback. GAIA must supply the
-matching receipt attribution before identified feedback can be graded.
-Receipt deduplication is process-local within the existing one-hour lifetime,
-not durable exactly-once processing.
+Older clients without an agent or delivery envelope can continue reporting a single matching pending advisory. An identity and exchange in the original receipt must match the observation. With multiple possible matches, supply the advisory ID. Only this compatibility path uses signed continuation, timing and message length signals against the previous baseline. Explicit corrections take priority over these signals.
 
-Trust runner methods accept `partner_identity:` independently of the worker's
-`agent_id:`. Scoped trust is preserved through Apollo serialization and is
-separate from legacy unscoped trust. Do not roll persisted scoped trust back
-to readers that discard partner identity: they can merge separate people.
-Calibration and trust do not grant consent or tool authority.
+Use `Legion::Extensions::Agentic::Social::Calibration::Client.new(calibration_registry: registry)` to share an explicitly owned registry across clients. The registry separates agents and partners. Deduplication lasts one hour in memory. GAIA owns the durable journal.
+
+Pass the same verified `partner_identity:` to the trust map's `to_apollo_entries` and `from_apollo` methods to round-trip a single owner's private records through a private store. Owner and peer tags use digests. A deployment read ignores scoped rows, including old rows with raw partner identifiers. Trust and calibration cannot authorize an action or grant consent.
 
 ## Installation
 
@@ -79,7 +105,8 @@ gem 'lex-agentic-social'
 
 ```bash
 bundle install
-bundle exec rspec
+mkdir -p tmp
+bundle exec rspec --format json --out tmp/rspec_results.json --format progress --out tmp/rspec_progress.txt
 bundle exec rubocop
 ```
 

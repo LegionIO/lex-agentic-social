@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+require 'legion/extensions/agentic/social/consent/helpers/consent_map'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,11 +10,11 @@ module Legion
         module Consent
           module Runners
             module Consent
-              include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
-                                                          Legion::Extensions::Helpers.const_defined?(:Lex, false)
+              extend self
+              include Legion::Logging::Helper
 
               def check_consent(domain:, **)
-                tier = consent_map.get_tier(domain)
+                tier = consent_map.tier(domain: domain)
                 log.debug "[consent] check: domain=#{domain} tier=#{tier} allowed=#{tier == :autonomous}"
 
                 {
@@ -25,8 +28,8 @@ module Legion
               end
 
               def record_action(domain:, success:, **)
-                consent_map.record_outcome(domain, success: success)
-                rate = consent_map.success_rate(domain)
+                consent_map.record_outcome(domain: domain, success: success)
+                rate = consent_map.success_rate(domain: domain)
                 total = consent_map.domains[domain][:total_actions]
                 log.info "[consent] action recorded: domain=#{domain} success=#{success} rate=#{rate.round(2)} total=#{total}"
 
@@ -39,22 +42,22 @@ module Legion
               end
 
               def evaluate_tier_change(domain:, **)
-                recommendation = consent_map.evaluate_promotion(domain)
-                current = consent_map.get_tier(domain)
+                recommendation = consent_map.evaluate_promotion(domain: domain)
+                current = consent_map.tier(domain: domain)
 
                 result = {
                   domain:         domain,
                   current_tier:   current,
                   recommendation: recommendation,
-                  success_rate:   consent_map.success_rate(domain)
+                  success_rate:   consent_map.success_rate(domain: domain)
                 }
 
                 case recommendation
                 when :promote
-                  result[:proposed_tier] = Helpers::Tiers.promote(current)
+                  result[:proposed_tier] = Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers.promote(current_tier: current)
                   log.info "[consent] tier change: domain=#{domain} recommend=promote from=#{current} to=#{result[:proposed_tier]}"
                 when :demote
-                  result[:proposed_tier] = Helpers::Tiers.demote(current)
+                  result[:proposed_tier] = Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers.demote(current_tier: current)
                   log.warn "[consent] tier change: domain=#{domain} recommend=demote from=#{current} to=#{result[:proposed_tier]}"
                 else
                   log.debug "[consent] tier eval: domain=#{domain} current=#{current} recommendation=#{recommendation}"
@@ -64,10 +67,12 @@ module Legion
               end
 
               def apply_tier_change(domain:, new_tier:, **)
-                return { error: :invalid_tier, valid_tiers: Helpers::Tiers::TIERS } unless Helpers::Tiers.valid_tier?(new_tier)
+                unless Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers.valid_tier?(tier: new_tier)
+                  return { error: :invalid_tier, valid_tiers: Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers::TIERS }
+                end
 
-                old_tier = consent_map.get_tier(domain)
-                consent_map.set_tier(domain, new_tier)
+                old_tier = consent_map.tier(domain: domain)
+                consent_map.change_tier(domain: domain, tier: new_tier)
                 changed = old_tier != new_tier
                 log.info "[consent] tier applied: domain=#{domain} old=#{old_tier} new=#{new_tier} changed=#{changed}"
                 { domain: domain, old_tier: old_tier, new_tier: new_tier, changed: changed }
@@ -78,7 +83,7 @@ module Legion
                 demotions = []
 
                 consent_map.domains.each_key do |domain|
-                  result = consent_map.evaluate_promotion(domain)
+                  result = consent_map.evaluate_promotion(domain: domain)
                   promotions << domain if result == :promote
                   demotions << domain if result == :demote
                 end
@@ -92,15 +97,15 @@ module Legion
 
               def request_autonomous_approval(domain:, **)
                 map = consent_map
-                current_tier = map.get_tier(domain)
+                current_tier = map.tier(domain: domain)
 
                 return { requested: false, error: 'already_autonomous' } if current_tier == :autonomous
-                return { requested: false, error: 'already_pending' } if map.pending?(domain)
+                return { requested: false, error: 'already_pending' } if map.pending?(domain: domain)
 
-                map.set_pending(domain, proposed_tier: :autonomous, requested_by: 'tier_evaluation')
+                map.request_approval(domain: domain, proposed_tier: :autonomous, requested_by: 'tier_evaluation')
 
                 if defined?(Legion::Events)
-                  rate = map.success_rate(domain)
+                  rate = map.success_rate(domain: domain)
                   total = map.domains[domain][:total_actions]
                   Legion::Events.emit('consent.approval_required', {
                                         domain:        domain,
@@ -117,17 +122,17 @@ module Legion
 
               def approve_promotion(domain:, approved_by:, **)
                 map = consent_map
-                return { approved: false, error: 'no_pending_approval' } unless map.pending?(domain)
+                return { approved: false, error: 'no_pending_approval' } unless map.pending?(domain: domain)
 
-                if map.pending_expired?(domain)
-                  map.clear_pending(domain)
+                if map.pending_expired?(domain: domain)
+                  map.clear_pending!(domain: domain)
                   return { approved: false, error: 'approval_expired' }
                 end
 
                 pending_tier = map.domains[domain][:pending_tier]
-                old_tier = map.get_tier(domain)
-                map.clear_pending(domain)
-                map.set_tier(domain, pending_tier)
+                old_tier = map.tier(domain: domain)
+                map.clear_pending!(domain: domain)
+                map.change_tier(domain: domain, tier: pending_tier)
 
                 if defined?(Legion::Events)
                   Legion::Events.emit('consent.promotion_approved', {
@@ -141,9 +146,9 @@ module Legion
 
               def reject_promotion(domain:, rejected_by:, reason: nil, **)
                 map = consent_map
-                return { rejected: false, error: 'no_pending_approval' } unless map.pending?(domain)
+                return { rejected: false, error: 'no_pending_approval' } unless map.pending?(domain: domain)
 
-                map.clear_pending(domain)
+                map.clear_pending!(domain: domain)
 
                 if defined?(Legion::Events)
                   Legion::Events.emit('consent.promotion_rejected', {
@@ -154,15 +159,15 @@ module Legion
                 { rejected: true, domain: domain, rejected_by: rejected_by, reason: reason }
               end
 
-              def expire_pending_approvals(timeout: Helpers::ConsentMap::APPROVAL_TIMEOUT, **)
+              def expire_pending_approvals(timeout: Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap::APPROVAL_TIMEOUT, **)
                 map = consent_map
                 expired = 0
 
                 map.domains.each_key do |domain|
-                  next unless map.pending?(domain)
-                  next unless map.pending_expired?(domain, timeout: timeout)
+                  next unless map.pending?(domain: domain)
+                  next unless map.pending_expired?(domain: domain, timeout: timeout)
 
-                  map.clear_pending(domain)
+                  map.clear_pending!(domain: domain)
                   expired += 1
                 end
 
@@ -176,8 +181,8 @@ module Legion
                 approval_requests = 0
 
                 Array(candidates[:promotions]).each do |domain|
-                  current = consent_map.get_tier(domain)
-                  proposed = Helpers::Tiers.promote(current)
+                  current = consent_map.tier(domain: domain)
+                  proposed = Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers.promote(current_tier: current)
 
                   if proposed == :autonomous
                     result = request_autonomous_approval(domain: domain)
@@ -189,8 +194,8 @@ module Legion
                 end
 
                 Array(candidates[:demotions]).each do |domain|
-                  current = consent_map.get_tier(domain)
-                  proposed = Helpers::Tiers.demote(current)
+                  current = consent_map.tier(domain: domain)
+                  proposed = Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers.demote(current_tier: current)
                   apply_tier_change(domain: domain, new_tier: proposed)
                   applied_demotions += 1
                 end
@@ -209,9 +214,9 @@ module Legion
                   {
                     domain:       domain,
                     tier:         entry[:tier],
-                    success_rate: consent_map.success_rate(domain),
+                    success_rate: consent_map.success_rate(domain: domain),
                     total:        entry[:total_actions],
-                    eligible:     consent_map.eligible_for_change?(domain)
+                    eligible:     consent_map.eligible_for_change?(domain: domain)
                   }
                 else
                   log.debug "[consent] status: domains=#{consent_map.domain_count}"
@@ -222,7 +227,7 @@ module Legion
               private
 
               def consent_map
-                @consent_map ||= Helpers::ConsentMap.new
+                @consent_map ||= Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap.new
               end
             end
           end

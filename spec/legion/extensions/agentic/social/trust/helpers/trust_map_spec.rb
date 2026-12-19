@@ -13,60 +13,60 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap do
     end
   end
 
-  describe '#get' do
+  describe '#entry' do
     it 'returns nil for an unknown agent' do
-      expect(map.get(agent_id)).to be_nil
+      expect(map.entry(agent_id: agent_id)).to be_nil
     end
 
     it 'returns nil for a known agent in a different domain' do
-      map.get_or_create(agent_id, domain: :code)
-      expect(map.get(agent_id, domain: :ops)).to be_nil
+      map.ensure_entry(agent_id: agent_id, domain: :code)
+      expect(map.entry(agent_id: agent_id, domain: :ops)).to be_nil
     end
 
     it 'returns the entry after it has been created' do
-      map.get_or_create(agent_id)
-      expect(map.get(agent_id)).not_to be_nil
+      map.ensure_entry(agent_id: agent_id)
+      expect(map.entry(agent_id: agent_id)).not_to be_nil
     end
 
     it 'retrieves an entry for the correct domain' do
-      map.get_or_create(agent_id, domain: :code)
-      entry = map.get(agent_id, domain: :code)
+      map.ensure_entry(agent_id: agent_id, domain: :code)
+      entry = map.entry(agent_id: agent_id, domain: :code)
       expect(entry[:domain]).to eq(:code)
     end
 
     it 'defaults domain to :general' do
-      map.get_or_create(agent_id)
-      entry = map.get(agent_id)
+      map.ensure_entry(agent_id: agent_id)
+      entry = map.entry(agent_id: agent_id)
       expect(entry[:domain]).to eq(:general)
     end
   end
 
-  describe '#get_or_create' do
+  describe '#ensure_entry' do
     it 'creates a new entry for a new agent' do
-      entry = map.get_or_create(agent_id)
+      entry = map.ensure_entry(agent_id: agent_id)
       expect(entry).not_to be_nil
     end
 
     it 'returns the same entry on subsequent calls' do
-      first  = map.get_or_create(agent_id)
-      second = map.get_or_create(agent_id)
+      first  = map.ensure_entry(agent_id: agent_id)
+      second = map.ensure_entry(agent_id: agent_id)
       expect(first).to equal(second)
     end
 
     it 'initializes composite to NEUTRAL_TRUST' do
-      entry = map.get_or_create(agent_id)
+      entry = map.ensure_entry(agent_id: agent_id)
       expect(entry[:composite]).to eq(Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::NEUTRAL_TRUST)
     end
 
     it 'creates independent entries per domain' do
-      general = map.get_or_create(agent_id, domain: :general)
-      code    = map.get_or_create(agent_id, domain: :code)
+      general = map.ensure_entry(agent_id: agent_id, domain: :general)
+      code    = map.ensure_entry(agent_id: agent_id, domain: :code)
       expect(general).not_to equal(code)
     end
 
     it 'creates independent entries per agent' do
-      a = map.get_or_create('agent-a')
-      b = map.get_or_create('agent-b')
+      a = map.ensure_entry(agent_id: 'agent-a')
+      b = map.ensure_entry(agent_id: 'agent-b')
       expect(a).not_to equal(b)
     end
   end
@@ -74,67 +74,67 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap do
   describe '#record_interaction' do
     context 'with a positive interaction' do
       it 'increments interaction_count by 1' do
-        map.record_interaction(agent_id, positive: true)
-        expect(map.get(agent_id)[:interaction_count]).to eq(1)
+        map.record_interaction(agent_id: agent_id, positive: true)
+        expect(map.entry(agent_id: agent_id)[:interaction_count]).to eq(1)
       end
 
       it 'increments positive_count by 1' do
-        map.record_interaction(agent_id, positive: true)
-        expect(map.get(agent_id)[:positive_count]).to eq(1)
+        map.record_interaction(agent_id: agent_id, positive: true)
+        expect(map.entry(agent_id: agent_id)[:positive_count]).to eq(1)
       end
 
       it 'does not increment negative_count' do
-        map.record_interaction(agent_id, positive: true)
-        expect(map.get(agent_id)[:negative_count]).to eq(0)
+        map.record_interaction(agent_id: agent_id, positive: true)
+        expect(map.entry(agent_id: agent_id)[:negative_count]).to eq(0)
       end
 
       it 'increases all dimension values above NEUTRAL_TRUST' do
-        map.record_interaction(agent_id, positive: true)
-        entry = map.get(agent_id)
+        map.record_interaction(agent_id: agent_id, positive: true)
+        entry = map.entry(agent_id: agent_id)
         Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_DIMENSIONS.each do |dim|
           expect(entry[:dimensions][dim]).to be > Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::NEUTRAL_TRUST
         end
       end
 
       it 'increases composite above NEUTRAL_TRUST' do
-        map.record_interaction(agent_id, positive: true)
-        expect(map.get(agent_id)[:composite]).to be > Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::NEUTRAL_TRUST
+        map.record_interaction(agent_id: agent_id, positive: true)
+        expect(map.entry(agent_id: agent_id)[:composite]).to be > Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::NEUTRAL_TRUST
       end
 
       it 'sets last_interaction to a recent time' do
         before = Time.now.utc
-        map.record_interaction(agent_id, positive: true)
-        expect(map.get(agent_id)[:last_interaction]).to be >= before
+        map.record_interaction(agent_id: agent_id, positive: true)
+        expect(map.entry(agent_id: agent_id)[:last_interaction]).to be >= before
       end
     end
 
     context 'with a negative interaction' do
       it 'increments interaction_count by 1' do
-        map.record_interaction(agent_id, positive: false)
-        expect(map.get(agent_id)[:interaction_count]).to eq(1)
+        map.record_interaction(agent_id: agent_id, positive: false)
+        expect(map.entry(agent_id: agent_id)[:interaction_count]).to eq(1)
       end
 
       it 'increments negative_count by 1' do
-        map.record_interaction(agent_id, positive: false)
-        expect(map.get(agent_id)[:negative_count]).to eq(1)
+        map.record_interaction(agent_id: agent_id, positive: false)
+        expect(map.entry(agent_id: agent_id)[:negative_count]).to eq(1)
       end
 
       it 'does not increment positive_count' do
-        map.record_interaction(agent_id, positive: false)
-        expect(map.get(agent_id)[:positive_count]).to eq(0)
+        map.record_interaction(agent_id: agent_id, positive: false)
+        expect(map.entry(agent_id: agent_id)[:positive_count]).to eq(0)
       end
 
       it 'decreases composite below NEUTRAL_TRUST' do
-        map.record_interaction(agent_id, positive: false)
-        expect(map.get(agent_id)[:composite]).to be < Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::NEUTRAL_TRUST
+        map.record_interaction(agent_id: agent_id, positive: false)
+        expect(map.entry(agent_id: agent_id)[:composite]).to be < Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::NEUTRAL_TRUST
       end
 
       it 'applies the asymmetric penalty (penalty > reinforcement)' do
-        map.record_interaction(agent_id, positive: true)
-        positive_composite = map.get(agent_id)[:composite]
+        map.record_interaction(agent_id: agent_id, positive: true)
+        positive_composite = map.entry(agent_id: agent_id)[:composite]
         map2 = described_class.new
-        map2.record_interaction(agent_id, positive: false)
-        negative_composite = map2.get(agent_id)[:composite]
+        map2.record_interaction(agent_id: agent_id, positive: false)
+        negative_composite = map2.entry(agent_id: agent_id)[:composite]
         delta_positive = positive_composite - Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::NEUTRAL_TRUST
         delta_negative = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::NEUTRAL_TRUST - negative_composite
         expect(delta_negative).to be > delta_positive
@@ -142,50 +142,50 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap do
     end
 
     it 'creates the entry if it does not exist' do
-      map.record_interaction('new-agent', positive: true)
-      expect(map.get('new-agent')).not_to be_nil
+      map.record_interaction(agent_id: 'new-agent', positive: true)
+      expect(map.entry(agent_id: 'new-agent')).not_to be_nil
     end
 
     it 'tracks trust separately per domain' do
-      map.record_interaction(agent_id, positive: true, domain: :code)
-      map.record_interaction(agent_id, positive: false, domain: :ops)
-      expect(map.get(agent_id, domain: :code)[:composite]).to be > map.get(agent_id, domain: :ops)[:composite]
+      map.record_interaction(agent_id: agent_id, positive: true, domain: :code)
+      map.record_interaction(agent_id: agent_id, positive: false, domain: :ops)
+      expect(map.entry(agent_id: agent_id, domain: :code)[:composite]).to be > map.entry(agent_id: agent_id, domain: :ops)[:composite]
     end
   end
 
   describe '#reinforce_dimension' do
     it 'increases the targeted dimension' do
-      map.get_or_create(agent_id)
-      map.reinforce_dimension(agent_id, dimension: :competence, amount: 0.2)
-      entry = map.get(agent_id)
+      map.ensure_entry(agent_id: agent_id)
+      map.reinforce_dimension(agent_id: agent_id, dimension: :competence, amount: 0.2)
+      entry = map.entry(agent_id: agent_id)
       expect(entry[:dimensions][:competence]).to be > Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::NEUTRAL_TRUST
     end
 
     it 'does not change non-targeted dimensions' do
-      map.get_or_create(agent_id)
-      map.reinforce_dimension(agent_id, dimension: :competence, amount: 0.1)
-      entry = map.get(agent_id)
+      map.ensure_entry(agent_id: agent_id)
+      map.reinforce_dimension(agent_id: agent_id, dimension: :competence, amount: 0.1)
+      entry = map.entry(agent_id: agent_id)
       expect(entry[:dimensions][:reliability]).to eq(Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::NEUTRAL_TRUST)
     end
 
     it 'updates composite after reinforcement' do
-      map.get_or_create(agent_id)
-      original_composite = map.get(agent_id)[:composite]
-      map.reinforce_dimension(agent_id, dimension: :competence, amount: 0.2)
-      expect(map.get(agent_id)[:composite]).to be > original_composite
+      map.ensure_entry(agent_id: agent_id)
+      original_composite = map.entry(agent_id: agent_id)[:composite]
+      map.reinforce_dimension(agent_id: agent_id, dimension: :competence, amount: 0.2)
+      expect(map.entry(agent_id: agent_id)[:composite]).to be > original_composite
     end
 
     it 'ignores an invalid dimension' do
-      map.get_or_create(agent_id)
-      original = map.get(agent_id)[:composite]
-      map.reinforce_dimension(agent_id, dimension: :invalid_dim)
-      expect(map.get(agent_id)[:composite]).to eq(original)
+      map.ensure_entry(agent_id: agent_id)
+      original = map.entry(agent_id: agent_id)[:composite]
+      map.reinforce_dimension(agent_id: agent_id, dimension: :invalid_dim)
+      expect(map.entry(agent_id: agent_id)[:composite]).to eq(original)
     end
 
     it 'clamps dimension to 1.0 maximum' do
-      map.get_or_create(agent_id)
-      map.reinforce_dimension(agent_id, dimension: :reliability, amount: 5.0)
-      expect(map.get(agent_id)[:dimensions][:reliability]).to eq(1.0)
+      map.ensure_entry(agent_id: agent_id)
+      map.reinforce_dimension(agent_id: agent_id, dimension: :reliability, amount: 5.0)
+      expect(map.entry(agent_id: agent_id)[:dimensions][:reliability]).to eq(1.0)
     end
   end
 
@@ -195,15 +195,15 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap do
     end
 
     it 'returns the number of entries decayed' do
-      map.get_or_create('agent-a')
-      map.get_or_create('agent-b')
+      map.ensure_entry(agent_id: 'agent-a')
+      map.ensure_entry(agent_id: 'agent-b')
       expect(map.decay_all).to eq(2)
     end
 
     it 'reduces each dimension by TRUST_DECAY_RATE' do
-      map.get_or_create(agent_id)
+      map.ensure_entry(agent_id: agent_id)
       map.decay_all
-      entry = map.get(agent_id)
+      entry = map.entry(agent_id: agent_id)
       Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_DIMENSIONS.each do |dim|
         expected = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::NEUTRAL_TRUST -
                    Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_DECAY_RATE
@@ -212,19 +212,19 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap do
     end
 
     it 'floors dimensions at 0.0 when trust is already near-zero' do
-      map.get_or_create(agent_id)
+      map.ensure_entry(agent_id: agent_id)
       200.times { map.decay_all }
-      entry = map.get(agent_id)
+      entry = map.entry(agent_id: agent_id)
       Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_DIMENSIONS.each do |dim|
         expect(entry[:dimensions][dim]).to eq(0.0)
       end
     end
 
     it 'recomputes composite after decay' do
-      map.get_or_create(agent_id)
-      before = map.get(agent_id)[:composite]
+      map.ensure_entry(agent_id: agent_id)
+      before = map.entry(agent_id: agent_id)[:composite]
       map.decay_all
-      expect(map.get(agent_id)[:composite]).to be < before
+      expect(map.entry(agent_id: agent_id)[:composite]).to be < before
     end
   end
 
@@ -234,7 +234,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap do
     end
 
     it 'returns entries with composite >= min_trust' do
-      5.times { map.record_interaction(agent_id, positive: true) }
+      5.times { map.record_interaction(agent_id: agent_id, positive: true) }
       result = map.trusted_agents
       expect(result).not_to be_empty
       result.each do |entry|
@@ -243,27 +243,27 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap do
     end
 
     it 'excludes entries below min_trust' do
-      map.record_interaction(agent_id, positive: false)
+      map.record_interaction(agent_id: agent_id, positive: false)
       expect(map.trusted_agents).to be_empty
     end
 
     it 'filters by domain' do
-      5.times { map.record_interaction(agent_id, positive: true, domain: :code) }
-      map.record_interaction('other-agent', positive: true, domain: :ops)
+      5.times { map.record_interaction(agent_id: agent_id, positive: true, domain: :code) }
+      map.record_interaction(agent_id: 'other-agent', positive: true, domain: :ops)
       result = map.trusted_agents(domain: :code)
       expect(result.all? { |e| e[:domain] == :code }).to be true
     end
 
     it 'sorts by composite descending' do
-      5.times { map.record_interaction('agent-high', positive: true) }
-      3.times { map.record_interaction('agent-low', positive: true) }
+      5.times { map.record_interaction(agent_id: 'agent-high', positive: true) }
+      3.times { map.record_interaction(agent_id: 'agent-low', positive: true) }
       result = map.trusted_agents
       composites = result.map { |e| e[:composite] }
       expect(composites).to eq(composites.sort.reverse)
     end
 
     it 'accepts a custom min_trust threshold' do
-      5.times { map.record_interaction(agent_id, positive: true) }
+      5.times { map.record_interaction(agent_id: agent_id, positive: true) }
       strict_result = map.trusted_agents(min_trust: 0.9)
       loose_result  = map.trusted_agents(min_trust: 0.3)
       expect(strict_result.size).to be <= loose_result.size
@@ -272,14 +272,14 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap do
 
   describe '#delegatable_agents' do
     it 'requires TRUST_DELEGATE_THRESHOLD (higher than trusted_agents default)' do
-      5.times { map.record_interaction(agent_id, positive: true) }
+      5.times { map.record_interaction(agent_id: agent_id, positive: true) }
       trusted = map.trusted_agents.size
       delegatable = map.delegatable_agents.size
       expect(delegatable).to be <= trusted
     end
 
     it 'returns empty array when no entries meet the delegation threshold' do
-      map.record_interaction(agent_id, positive: true)
+      map.record_interaction(agent_id: agent_id, positive: true)
       expect(map.delegatable_agents).to be_empty
     end
   end
@@ -290,9 +290,9 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap do
     end
 
     it 'counts total entries across all agents and domains' do
-      map.get_or_create('a', domain: :general)
-      map.get_or_create('a', domain: :code)
-      map.get_or_create('b', domain: :general)
+      map.ensure_entry(agent_id: 'a', domain: :general)
+      map.ensure_entry(agent_id: 'a', domain: :code)
+      map.ensure_entry(agent_id: 'b', domain: :general)
       expect(map.count).to eq(3)
     end
   end
@@ -302,44 +302,69 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap do
     let(:partner_y) { 'user:bob' }
 
     it 'entries scoped to partner_x are not visible under partner_y' do
-      map.record_interaction(agent_id, positive: true, partner_identity: partner_x)
-      expect(map.get(agent_id, partner_identity: partner_y)).to be_nil
+      map.record_interaction(agent_id: agent_id, positive: true, partner_identity: partner_x)
+      expect(map.entry(agent_id: agent_id, partner_identity: partner_y)).to be_nil
     end
 
     it 'independent entries exist per partner_identity' do
-      map.record_interaction(agent_id, positive: true, partner_identity: partner_x)
-      map.record_interaction(agent_id, positive: false, partner_identity: partner_y)
-      expect(map.get(agent_id, partner_identity: partner_x)[:composite]).to be >
-                                                                            map.get(agent_id, partner_identity: partner_y)[:composite]
+      map.record_interaction(agent_id: agent_id, positive: true, partner_identity: partner_x)
+      map.record_interaction(agent_id: agent_id, positive: false, partner_identity: partner_y)
+      expect(map.entry(agent_id: agent_id, partner_identity: partner_x)[:composite]).to be >
+                                                                                        map.entry(agent_id: agent_id, partner_identity: partner_y)[:composite]
     end
 
     it 'entries keyed without partner_identity are independent from partner-scoped entries' do
-      map.record_interaction(agent_id, positive: true)
-      map.record_interaction(agent_id, positive: false, partner_identity: partner_x)
-      expect(map.get(agent_id)[:composite]).not_to eq(map.get(agent_id, partner_identity: partner_x)[:composite])
+      map.record_interaction(agent_id: agent_id, positive: true)
+      map.record_interaction(agent_id: agent_id, positive: false, partner_identity: partner_x)
+      expect(map.entry(agent_id: agent_id)[:composite]).not_to eq(map.entry(agent_id: agent_id, partner_identity: partner_x)[:composite])
     end
 
     it 'count includes all partner-scoped entries' do
-      map.get_or_create(agent_id, partner_identity: partner_x)
-      map.get_or_create(agent_id, partner_identity: partner_y)
+      map.ensure_entry(agent_id: agent_id, partner_identity: partner_x)
+      map.ensure_entry(agent_id: agent_id, partner_identity: partner_y)
       expect(map.count).to eq(2)
     end
 
-    it 'preserves scoped trust across serialization without overwriting legacy or another partner' do
-      map.record_interaction(agent_id, positive: true, partner_identity: partner_x)
-      map.record_interaction(agent_id, positive: false, partner_identity: partner_y)
-      map.record_interaction(agent_id, positive: true)
+    it 'refuses to hydrate a private rating with swapped owner tags or a missing privacy marker' do
+      map.record_interaction(agent_id: agent_id, positive: true, partner_identity: partner_x)
+      map.record_interaction(agent_id: agent_id, positive: false, partner_identity: partner_y)
+      first = map.to_apollo_entries(partner_identity: partner_x).fetch(0)
+      second = map.to_apollo_entries(partner_identity: partner_y).fetch(0)
+      tampered = [second.merge(tags: first[:tags]), first.merge(access_scope: 'global'), first.merge(source_channel: 'unverified')]
+      store = double('private store', query: { success: true, results: tampered })
       restored = described_class.new
-      persisted = double('apollo', query: { success: true, results: map.to_apollo_entries })
-      expect(restored.from_apollo(store: persisted)).to be true
 
-      expect(restored.get(agent_id, partner_identity: partner_x)[:positive_count]).to eq(1)
-      expect(restored.get(agent_id, partner_identity: partner_y)[:negative_count]).to eq(1)
-      expect(restored.get(agent_id)[:positive_count]).to eq(1)
+      expect(restored.from_apollo(store: store, partner_identity: partner_x)).to be false
+      expect(restored.count).to eq(0)
+    end
+
+    it 'preserves scoped trust across serialization without overwriting legacy or another partner' do
+      map.record_interaction(agent_id: agent_id, positive: true, partner_identity: partner_x)
+      map.record_interaction(agent_id: agent_id, positive: false, partner_identity: partner_y)
+      map.record_interaction(agent_id: agent_id, positive: true)
+      restored = described_class.new
+      deployment = map.to_apollo_entries
+      alice = map.to_apollo_entries(partner_identity: partner_x)
+      bob = map.to_apollo_entries(partner_identity: partner_y)
+      expect(deployment.size).to eq(1)
+      expect(alice.first[:tags]).not_to eq(bob.first[:tags])
+      expect(alice + bob).to all(include(access_scope: 'private', source_channel: 'gaia'))
+      expect(Legion::JSON.dump(alice + bob)).not_to include(partner_x)
+      expect(Legion::JSON.dump(alice + bob)).not_to include(partner_y)
+      persisted = double('apollo', query: { success: true, results: deployment + alice + bob })
+      expect(restored.from_apollo(store: persisted)).to be true
+      expect(restored.count).to eq(1)
+      expect(restored.from_apollo(store: persisted, partner_identity: partner_x)).to be true
+      expect(restored.entry(agent_id: agent_id, partner_identity: partner_y)).to be_nil
+      expect(restored.from_apollo(store: persisted, partner_identity: partner_y)).to be true
+
+      expect(restored.entry(agent_id: agent_id, partner_identity: partner_x)[:positive_count]).to eq(1)
+      expect(restored.entry(agent_id: agent_id, partner_identity: partner_y)[:negative_count]).to eq(1)
+      expect(restored.entry(agent_id: agent_id)[:positive_count]).to eq(1)
       restored.erase_partner!(identity: partner_x)
-      expect(restored.get(agent_id, partner_identity: partner_x)).to be_nil
-      expect(restored.get(agent_id, partner_identity: partner_y)[:negative_count]).to eq(1)
-      expect(restored.get(agent_id)[:positive_count]).to eq(1)
+      expect(restored.entry(agent_id: agent_id, partner_identity: partner_x)).to be_nil
+      expect(restored.entry(agent_id: agent_id, partner_identity: partner_y)[:negative_count]).to eq(1)
+      expect(restored.entry(agent_id: agent_id)[:positive_count]).to eq(1)
     end
   end
 
@@ -348,20 +373,20 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap do
     let(:partner_y) { 'user:bob' }
 
     before do
-      map.record_interaction(agent_id, positive: true, partner_identity: partner_x)
-      map.record_interaction(agent_id, positive: true, partner_identity: partner_y)
-      map.record_interaction('other-agent', positive: true, partner_identity: partner_x)
+      map.record_interaction(agent_id: agent_id, positive: true, partner_identity: partner_x)
+      map.record_interaction(agent_id: agent_id, positive: true, partner_identity: partner_y)
+      map.record_interaction(agent_id: 'other-agent', positive: true, partner_identity: partner_x)
     end
 
     it 'removes all entries for the given partner_identity' do
       map.erase_partner!(identity: partner_x)
-      expect(map.get(agent_id, partner_identity: partner_x)).to be_nil
-      expect(map.get('other-agent', partner_identity: partner_x)).to be_nil
+      expect(map.entry(agent_id: agent_id, partner_identity: partner_x)).to be_nil
+      expect(map.entry(agent_id: 'other-agent', partner_identity: partner_x)).to be_nil
     end
 
     it 'leaves entries for other partner identities untouched' do
       map.erase_partner!(identity: partner_x)
-      expect(map.get(agent_id, partner_identity: partner_y)).not_to be_nil
+      expect(map.entry(agent_id: agent_id, partner_identity: partner_y)).not_to be_nil
     end
 
     it 'marks the map as dirty' do

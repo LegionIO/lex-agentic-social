@@ -1,0 +1,85 @@
+# frozen_string_literal: true
+
+module Legion
+  module Extensions
+    module Agentic
+      module Social
+        module Calibration
+          # Classify only a short, direct human reply. A match describes the
+          # reply's intent. Ownership, correlation and permission are separate.
+          module Feedback
+            MAX_BYTES = 512
+            POSITIVE = [
+              /\A(?:no worries[,! ]+thanks|thanks[,! ]+no worries)\z/,
+              /\A(?:perfect[,! ]+don't change anything|don't change anything[,! ]+perfect)\z/,
+              /\A(?:thanks|thank you)(?: (?:so much|for (?:this|that|your help)))?\z/,
+              /\A (?:(?:yes|thanks|thank\ you)[,\ ]+)?
+                   (?:perfect|exactly|great|nice|good|helpful|correct|spot\ on)
+                   (?:\ (?:answer|work|job|response|thanks|right|what\ i\ (?:needed|wanted|asked\ for)))? \z/x,
+              /\A (?:that|this|it)(?:'s|\ is|\ was)\ (?:very\ |really\ )?
+                   (?:helpful|great|good|perfect|correct|right|exactly\ what\ i\ (?:needed|wanted|asked\ for)) \z/x,
+              /\A(?:that worked|you got it right|you nailed it|i like (?:this|that)(?: answer| response)?|👍)\z/
+            ].freeze
+            NEGATIVE = [
+              /\A (?:(?:no|thanks,?\ but)[,\ ]+)? (?:(?:this|that|it)(?:'s|\ is|\ was)\ )?
+                   (?:wrong|incorrect|unhelpful|not\ (?:helpful|right|correct))
+                   (?:\ (?:answer|response))?(?:,?\ stop)? \z/x,
+              /\A(?:no[, ]+)?(?:(?:this|that)(?:'s| is| was) )?not what i (?:asked for|wanted|needed)\z/,
+              /\A(?:i )?(?:didn't|did not) ask for (?:this|that)\z/,
+              /\A(?:wrong|incorrect)(?: answer)?,? but thanks\z/,
+              /\A(?:bad answer|that didn't help|i dislike this answer|👎)\z/
+            ].freeze
+            CORRECTION = [
+              /\A (?:no|actually|instead|correction)[,:]\ *(?:please\ )?
+                   (?:use|give\ me|show|start\ with|lead\ with|keep|make|focus\ on|check|include|skip|prefer|
+                    prioritize|try|i\ (?:want|prefer|meant|asked\ for))\ .+ \z/x,
+              /\A(?:no[, ]+)?i meant .+\z/,
+              /\A(?:i (?:wanted|asked for)|(?:this|that) should (?:have been|be)) .+ (?:not|instead of|rather than) .+\z/,
+              /\A(?:no[, ]+)?(?:shorter|longer|more detail|less detail)(?:,? please)?\z/,
+              /\A(?:please )?(?:use|show|lead with|give me|try|check|prioritize) .+ instead\z/
+            ].freeze
+            private_constant :POSITIVE, :NEGATIVE, :CORRECTION
+
+            module_function
+
+            def direct_turn?(source_type: :human_direct, content_type: :text, role: :user, **metadata)
+              source_type.to_s == 'human_direct' && %w[user human].include?(role.to_s) &&
+                %w[text text/plain input_text].include?(content_type.to_s) && !indirect?(metadata: metadata)
+            end
+
+            def classify(content:, **metadata)
+              return :neutral unless direct_turn?(**metadata) && valid_text?(content: content)
+
+              text = content.strip.downcase.tr('’', "'")
+              return :neutral if text.match?(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}"“”‘<>~\[\]{}\x23$*|\x60?]|(?<![a-z])'|'(?![a-z])/)
+
+              text = text.squeeze(' ').sub(/[.!]+\z/, '')
+              return :negative if NEGATIVE.any? { |pattern| pattern.match?(text) }
+              return :positive if POSITIVE.any? { |pattern| pattern.match?(text) }
+              return :correction if CORRECTION.any? { |pattern| pattern.match?(text) }
+
+              :neutral
+            end
+
+            def indirect?(metadata:, **)
+              %i[quoted replay replayed tool_call_id tool_result document].any? { |key| metadata[key] } ||
+                %w[assistant tool tool_result document system].include?(metadata[:source].to_s)
+            end
+
+            def valid_text?(content:, **)
+              content.is_a?(String) && content.bytesize <= MAX_BYTES && content.valid_encoding? &&
+                [Encoding::UTF_8, Encoding::US_ASCII].include?(content.encoding)
+            end
+            private_class_method :indirect?, :valid_text?
+          end
+
+          def self.feedback(content: nil, source_type: :human_direct, content_type: :text, **metadata)
+            Legion::Extensions::Agentic::Social::Calibration::Feedback.classify(
+              content: content, source_type: source_type, content_type: content_type, **metadata
+            )
+          end
+        end
+      end
+    end
+  end
+end

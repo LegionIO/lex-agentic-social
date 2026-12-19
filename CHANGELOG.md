@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.2.3] - 2026-12-18
+
+### Dependencies
+- Require `legion-logging` 1.5.0 or later for native exception reporting in standalone and hosted use.
+
+### Added
+- Evaluate optional clarification inside a current partner conversation using relevant uncertainty, verified owner scope, explicit opt-in and prior reactions. Respect withdrawal and suppress repeated or unwanted prompts. The evaluator never sends a message or grants an action.
+
+### Changed
+- Preserve signed reaction scoring and prior baselines for legacy advisories. Agent-bound and delivered receipts still require a matching advisory ID and explicit human feedback.
+- Restore a single partner's trust through an explicitly scoped private snapshot. Deployment snapshots continue to exclude partner ratings.
+- Restrict hosted bond reflection to verified agent and partner records. Skip unscoped history, reference-only Apollo and unsupported hosts. Redact storage failures and surface programming errors.
+- Withhold scoped snapshots when an optional GAIA host lacks the 0.12.0 partner lookup or blocks the subject. Use private, digested tags for partner reputation and trust.
+- Use explicit keyword arguments for trust, consent and advisory operations. Preserve the existing trust lookup name as an alias.
+- Restore consent and peer snapshots through the framework JSON and data helpers. Keep partner identifiers out of trust tags and malformed snapshot contents out of logs.
+
+## [0.2.2] - 2026-12-18
+### Changed
+- Classify short direct human feedback as positive, negative, correction or neutral. Exclude document, tool and replay input. Message length, response time and continued contact no longer earn credit.
+- Calibration requires a matching advisory ID. Scope private receipts and snapshots by agent and human, accept delivered sources only, and consume each outcome once. Disable global partner synchronization, extraction and promotion. Tag attachment and Theory of Mind snapshots as private and use digests instead of names in subject tags.
+- Theory of Mind returns a prediction ID and requires that ID and its original subject for explicit outcome reports. A new message records the channel used and leaves the prediction pending.
+- Re-enable the consent and trust persistence suites with disposable SQLite. Keep deployment trust separate from partner-specific ratings in lookups, delegation, erasure and legacy snapshots.
+- Preserve 0.2.1 consent safeguards. Reject expired approvals at approval time and invalidate pending approvals when their domain changes tier.
+
 ## [0.2.1] - 2026-12-16
 ### Fixed
 - Correct calibration reaction scoring for mixed positive/negative wording and signed implicit continuation signals.

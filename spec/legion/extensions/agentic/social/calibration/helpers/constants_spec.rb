@@ -5,25 +5,25 @@ require 'spec_helper'
 RSpec.describe Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants do
   describe 'ADVISORY_TYPES' do
     it 'defines five advisory types' do
-      expect(described_class::ADVISORY_TYPES.size).to eq(5)
+      expect(Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::ADVISORY_TYPES.size).to eq(5)
     end
 
     it 'contains expected types' do
-      expect(described_class::ADVISORY_TYPES).to include(:tone_adjustment, :verbosity_adjustment)
+      expect(Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::ADVISORY_TYPES).to include(:tone_adjustment, :verbosity_adjustment)
     end
   end
 
   describe '.advisory_type?' do
     it 'returns true for valid types' do
-      expect(described_class.advisory_type?(:tone_adjustment)).to be true
+      expect(described_class.advisory_type?(type: :tone_adjustment)).to be true
     end
 
     it 'returns false for invalid types' do
-      expect(described_class.advisory_type?(:bogus)).to be false
+      expect(described_class.advisory_type?(type: :bogus)).to be false
     end
 
     it 'accepts string conversion' do
-      expect(described_class.advisory_type?('partner_hint')).to be true
+      expect(described_class.advisory_type?(type: 'partner_hint')).to be true
     end
   end
 
@@ -38,19 +38,23 @@ RSpec.describe Legion::Extensions::Agentic::Social::Calibration::Helpers::Consta
     end
   end
 
-  describe 'SIGNAL_WEIGHTS' do
-    it 'sums to 1.0' do
-      expect(described_class::SIGNAL_WEIGHTS.values.sum).to be_within(0.001).of(1.0)
+  describe 'feedback boundaries' do
+    it 'keeps explicit feedback strength in the unit interval' do
+      expect(Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::FEEDBACK_STRENGTH).to be_between(0.0, 1.0)
+    end
+
+    it 'provides no tags for automatic promotion of partner data' do
+      expect(Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::PROMOTABLE_TAGS).to be_empty
     end
   end
 
   describe 'TAG constants' do
     it 'has correct weights tags' do
-      expect(described_class::WEIGHTS_TAGS).to eq(%w[bond calibration weights])
+      expect(Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::WEIGHTS_TAGS).to eq(%w[bond calibration weights])
     end
 
     it 'has correct history tag prefix' do
-      expect(described_class::HISTORY_TAG_PREFIX).to eq(%w[bond calibration history])
+      expect(Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::HISTORY_TAG_PREFIX).to eq(%w[bond calibration history])
     end
   end
 end

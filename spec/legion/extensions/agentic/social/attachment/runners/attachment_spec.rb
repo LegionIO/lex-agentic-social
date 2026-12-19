@@ -271,63 +271,95 @@ RSpec.describe Legion::Extensions::Agentic::Social::Attachment::Runners::Attachm
     end
   end
 
-  describe '#absence_exceeds_pattern?' do
-    it 'returns false when agent_id is nil' do
-      expect(host.send(:absence_exceeds_pattern?, nil)).to be false
+  describe 'standalone absence estimates' do
+    let(:store) { double('local storage') }
+    let(:identity) { 'partner-1' }
+
+    before do
+      hide_const('Legion::Gaia')
+      allow(host).to receive(:apollo_local_store).and_return(store)
+      host.update_attachment(human_observations: [{ agent_id: identity, direct_address: true }])
     end
 
-    it 'returns false when CommunicationPattern not defined and no apollo store' do
+    it 'does not infer absence without an identity' do
+      expect(host.send(:absence_exceeds_pattern?, pattern: {})).to be(false)
+      expect(store).not_to receive(:query)
+      expect(host.reflect_on_bonds(identity: ' ')).to include(status: :unavailable, reason: :unverified_partner)
+    end
+
+    it 'reports a missing store without claiming an absence' do
       allow(host).to receive(:apollo_local_store).and_return(nil)
-      expect(host.send(:absence_exceeds_pattern?, 'partner-1')).to be false
+      expect(host.reflect_on_bonds(identity: identity)).to eq(success: false, error: :no_store)
     end
 
-    it 'returns false when apollo store returns no results' do
-      mock_store = double('apollo_local')
-      allow(host).to receive(:apollo_local_store).and_return(mock_store)
-      allow(mock_store).to receive(:query).and_return({ success: true, results: [] })
-      expect(host.send(:absence_exceeds_pattern?, 'partner-1')).to be false
+    it 'returns false when the store has no observations' do
+      allow(store).to receive(:query).and_return({ success: true, results: [] })
+      expect(host.reflect_on_bonds(identity: identity).dig(:partner_bond, :absence_exceeds_pattern)).to be(false)
     end
 
-    it 'returns false when apollo data has no avg_gap' do
-      mock_store = double('apollo_local')
-      allow(host).to receive(:apollo_local_store).and_return(mock_store)
-      content = Legion::JSON.dump({ last_interaction_at: (Time.now - 3600).to_s })
-      allow(mock_store).to receive(:query).and_return({
-                                                        success: true,
-                                                        results: [{ content: content }]
-                                                      })
-      expect(host.send(:absence_exceeds_pattern?, 'partner-1')).to be false
+    it 'returns false when the subject has no observed average gap' do
+      content = Legion::JSON.dump({ agent_id: identity, last_interaction_at: (Time.now - 3600).to_s })
+      allow(store).to receive(:query).and_return({ success: true, results: [{ content: content }] })
+      expect(host.reflect_on_bonds(identity: identity).dig(:partner_bond, :absence_exceeds_pattern)).to be(false)
     end
 
-    it 'returns true when current gap exceeds 2x average gap' do
-      mock_store = double('apollo_local')
-      allow(host).to receive(:apollo_local_store).and_return(mock_store)
-      last_seen = Time.now - 7200 # 2 hours ago
-      content = Legion::JSON.dump({
-                                    average_gap_seconds: 1800.0, # normal = 30 min
-                                    last_interaction_at: last_seen.to_s
-                                  })
-      allow(mock_store).to receive(:query).and_return({
-                                                        success: true,
-                                                        results: [{ content: content }]
-                                                      })
-      expect(host.send(:absence_exceeds_pattern?, 'partner-1')).to be true
+    it 'compares the matching observation against twice its average gap, once per reflection' do
+      [7200, 600].each do |seconds|
+        snapshot = { agent_id: identity, average_gap_seconds: 1800.0, last_interaction_at: (Time.now - seconds).to_s }
+        content = Legion::JSON.dump(snapshot)
+        allow(store).to receive(:query).and_return({ success: true, results: [] })
+        expect(store).to receive(:query).once.with(
+          text: 'communication_pattern', tags: ['bond', 'communication_pattern', "subject:#{Digest::SHA256.hexdigest(identity)[0, 56]}"]
+        ).and_return({ success: true, results: [{ content: content }] })
+        result = host.reflect_on_bonds(identity: identity)
+        expect(result.dig(:partner_bond, :absence_exceeds_pattern)).to be(seconds > 3600)
+      end
     end
 
-    it 'returns false when current gap is within normal range' do
-      mock_store = double('apollo_local')
-      allow(host).to receive(:apollo_local_store).and_return(mock_store)
-      last_seen = Time.now - 600 # 10 minutes ago
-      content = Legion::JSON.dump({
-                                    average_gap_seconds: 1800.0, # normal = 30 min
-                                    last_interaction_at: last_seen.to_s
-                                  })
-      allow(mock_store).to receive(:query).and_return({
-                                                        success: true,
-                                                        results: [{ content: content }]
-                                                      })
-      expect(host.send(:absence_exceeds_pattern?, 'partner-1')).to be false
+    it 'rejects observations missing the subject or belonging to another person' do
+      invalid = [{}, { agent_id: 'other' }, { agent_id: identity, identity_key: 'other', agent_tag: 'different' }]
+      rows = invalid.map do |scope|
+        { content: Legion::JSON.dump(scope.merge(avg_gap: 1, last_interaction_at: (Time.now - 3600).to_s, current_chapter: 'private')) }
+      end
+      allow(store).to receive(:query).and_return({ success: true, results: rows })
+      result = host.reflect_on_bonds(identity: identity)
+      expect(result.dig(:partner_bond, :absence_exceeds_pattern)).to be(false)
+      expect(result.dig(:partner_bond, :narrative)).not_to include('private')
     end
+
+    it 'does not expose malformed JSON, timestamps or storage details to callers or logging' do
+      invalid_time = Legion::JSON.dump({ agent_id: identity, avg_gap: 1, last_interaction_at: 'private invalid timestamp' })
+      ['{private invalid body', invalid_time, IOError.new('private local path')].each do |input|
+        allow(store).to receive(:query) do
+          raise input if input.is_a?(IOError)
+
+          { success: true, results: [{ content: input }] }
+        end
+        expect(host).to receive(:handle_exception).with(
+          an_instance_of(IOError), level: :warn, operation: :reflect_on_bonds, source_class: a_kind_of(String)
+        ) do |error|
+          expect(error.message).not_to include('private', identity)
+          expect(error.cause).to be_nil
+          expect(error.instance_variables).to be_empty
+          expect(error.backtrace.join).not_to include('/', 'private', identity)
+        end
+        result = host.reflect_on_bonds(identity: identity)
+        expect(result).to eq(success: false, status: :unavailable, reason: :reflection_unavailable, error: :reflection_unavailable)
+      end
+    end
+
+    it 'lets programming errors escape the outer runner' do
+      [ArgumentError, NoMethodError].each do |type|
+        allow(store).to receive(:query).and_raise(type, 'broken lookup')
+        expect { host.reflect_on_bonds(identity: identity) }.to raise_error(type, 'broken lookup')
+      end
+    end
+  end
+
+  it 'treats the optional, reference-only Apollo module as unavailable' do
+    stub_const('Legion::Apollo::Local', Module.new)
+    stub_const('Legion::Apollo::Local::Reference', Class.new)
+    expect(host.reflect_on_bonds(identity: 'reader')).to eq(success: false, error: :no_store)
   end
 
   describe '#reflect_on_bonds — narrative and absence fields' do

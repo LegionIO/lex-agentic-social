@@ -1,6 +1,10 @@
 # frozen_string_literal: true
 
-require 'json'
+require 'legion/logging'
+require 'legion/json'
+require 'legion/data/helper'
+require 'legion/data/local'
+require 'legion/extensions/agentic/social/consent/helpers/tiers'
 
 module Legion
   module Extensions
@@ -9,24 +13,27 @@ module Legion
         module Consent
           module Helpers
             class ConsentMap
+              include Legion::Logging::Helper
+              include Legion::Data::Helper
+
               APPROVAL_TIMEOUT = 259_200 # 72 hours
 
               attr_reader :domains
 
-              def initialize
+              def initialize(**)
                 @domains = {}
                 load_from_local
               end
 
-              def get_tier(domain)
+              def tier(domain:, **)
                 entry = @domains[domain]
-                return Tiers::DEFAULT_TIER unless entry
+                return Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers::DEFAULT_TIER unless entry
 
                 entry[:tier]
               end
 
-              def set_tier(domain, tier)
-                return unless Tiers.valid_tier?(tier)
+              def change_tier(domain:, tier:, **)
+                return unless Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers.valid_tier?(tier: tier)
 
                 ensure_domain(domain)
                 entry = @domains[domain]
@@ -43,7 +50,7 @@ module Legion
                 persist!
               end
 
-              def record_outcome(domain, success:)
+              def record_outcome(domain:, success:, **)
                 ensure_domain(domain)
                 entry = @domains[domain]
                 entry[:total_actions] += 1
@@ -55,37 +62,37 @@ module Legion
                 persist!
               end
 
-              def success_rate(domain)
+              def success_rate(domain:, **)
                 entry = @domains[domain]
                 return 0.0 unless entry && entry[:total_actions].positive?
 
                 entry[:success_count].to_f / entry[:total_actions]
               end
 
-              def eligible_for_change?(domain)
+              def eligible_for_change?(domain:, **)
                 entry = @domains[domain]
-                return false unless entry && entry[:total_actions] >= Tiers::MIN_ACTIONS_TO_PROMOTE
+                return false unless entry && entry[:total_actions] >= Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers::MIN_ACTIONS_TO_PROMOTE
 
                 if entry[:last_changed_at]
-                  (Time.now.utc - entry[:last_changed_at]) >= Tiers::PROMOTION_COOLDOWN
+                  (Time.now.utc - entry[:last_changed_at]) >= Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers::PROMOTION_COOLDOWN
                 else
                   true
                 end
               end
 
-              def evaluate_promotion(domain)
-                return :ineligible unless eligible_for_change?(domain)
+              def evaluate_promotion(domain:, **)
+                return :ineligible unless eligible_for_change?(domain: domain)
 
-                rate = success_rate(domain)
-                current = get_tier(domain)
+                rate = success_rate(domain: domain)
+                current = tier(domain: domain)
 
-                if rate >= Tiers::PROMOTION_THRESHOLD
-                  promoted = Tiers.promote(current)
+                if rate >= Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers::PROMOTION_THRESHOLD
+                  promoted = Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers.promote(current_tier: current)
                   return :already_max if promoted == current
 
                   :promote
-                elsif rate < Tiers::DEMOTION_THRESHOLD
-                  demoted = Tiers.demote(current)
+                elsif rate < Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers::DEMOTION_THRESHOLD
+                  demoted = Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers.demote(current_tier: current)
                   return :already_min if demoted == current
 
                   :demote
@@ -105,7 +112,7 @@ module Legion
                 end
               end
 
-              def set_pending(domain, proposed_tier:, requested_by: 'system')
+              def request_approval(domain:, proposed_tier:, requested_by: 'system', **)
                 ensure_domain(domain)
                 entry = @domains[domain]
                 entry[:pending_tier] = proposed_tier
@@ -115,7 +122,7 @@ module Legion
                 entry
               end
 
-              def clear_pending(domain)
+              def clear_pending!(domain:, **)
                 entry = @domains[domain]
                 return unless entry
 
@@ -126,24 +133,24 @@ module Legion
                 entry
               end
 
-              def pending?(domain)
+              def pending?(domain:, **)
                 entry = @domains[domain]
                 return false unless entry
 
                 !entry[:pending_tier].nil?
               end
 
-              def pending_expired?(domain, timeout: APPROVAL_TIMEOUT)
+              def pending_expired?(domain:, timeout: APPROVAL_TIMEOUT, **)
                 entry = @domains[domain]
                 return false unless entry && entry[:pending_since]
 
                 Time.now - entry[:pending_since] > timeout
               end
 
-              def save_to_local
-                return unless defined?(Legion::Data::Local) && Legion::Data::Local.connected?
+              def save_to_local(**)
+                return unless local_data_connected?
 
-                dataset = Legion::Data::Local.connection[:consent_domains]
+                dataset = local_data_connection[:consent_domains]
                 @domains.each do |domain_key, entry|
                   row = {
                     domain_key:      domain_key,
@@ -152,7 +159,7 @@ module Legion
                     failure_count:   entry[:failure_count],
                     total_actions:   entry[:total_actions],
                     last_changed_at: entry[:last_changed_at],
-                    history:         ::JSON.generate(entry[:history].map { |h| h.transform_values(&:to_s) })
+                    history:         Legion::JSON.dump(entry[:history].map { |h| h.transform_values(&:to_s) })
                   }
                   existing = dataset.where(domain_key: domain_key).first
                   if existing
@@ -161,22 +168,20 @@ module Legion
                     dataset.insert(row)
                   end
                 end
-              rescue StandardError => e
-                Legion::Logging.warn "[consent] save_to_local failed: #{e.message}"
+              rescue Sequel::Error => e
+                error = Sequel::Error.new('Unable to save consent')
+                frames = e.backtrace_locations || caller_locations(0, 8)
+                error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
+                handle_exception(error, level: :warn, operation: :save_consent, source_class: e.class.name)
+                false
               end
 
-              def load_from_local
-                return unless defined?(Legion::Data::Local) && Legion::Data::Local.connected?
+              def load_from_local(**)
+                return unless local_data_connected?
 
-                Legion::Data::Local.connection[:consent_domains].each do |row|
+                local_data_connection[:consent_domains].each do |row|
                   key = row[:domain_key]
-                  history = begin
-                    ::JSON.parse(row[:history] || '[]', symbolize_names: false).map do |h|
-                      { from: h['from'].to_sym, to: h['to'].to_sym, at: h['at'] }
-                    end
-                  rescue StandardError => _e
-                    []
-                  end
+                  history = restore_history(row[:history])
 
                   @domains[key] = new_entry
                   @domains[key].merge!(
@@ -188,11 +193,36 @@ module Legion
                     history:         history
                   )
                 end
-              rescue StandardError => e
-                Legion::Logging.warn "[consent] load_from_local failed: #{e.message}"
+              rescue Sequel::Error => e
+                error = Sequel::Error.new('Unable to load consent')
+                frames = e.backtrace_locations || caller_locations(0, 8)
+                error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
+                handle_exception(error, level: :warn, operation: :load_consent, source_class: e.class.name)
+                false
               end
 
               private
+
+              def restore_history(raw)
+                return [] if raw.nil?
+
+                rows = Legion::JSON.load(raw)
+                return [] unless rows.is_a?(Array)
+
+                rows.last(50).filter_map do |row|
+                  next unless row.is_a?(Hash)
+
+                  from = Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers::TIERS.find { |tier| tier.to_s == row[:from] }
+                  to = Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers::TIERS.find { |tier| tier.to_s == row[:to] }
+                  { from: from, to: to, at: row[:at] } if from && to
+                end
+              rescue Legion::JSON::ParseError => e
+                error = e.class.new('Invalid consent history')
+                frames = e.backtrace_locations || caller_locations(0, 8)
+                error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
+                handle_exception(error, level: :warn, operation: :decode_consent_history)
+                []
+              end
 
               def ensure_domain(domain)
                 @domains[domain] = new_entry unless @domains.key?(domain)
@@ -200,7 +230,7 @@ module Legion
 
               def new_entry
                 {
-                  tier:                 Tiers::DEFAULT_TIER,
+                  tier:                 Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers::DEFAULT_TIER,
                   success_count:        0,
                   failure_count:        0,
                   total_actions:        0,

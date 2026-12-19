@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+require 'legion/extensions/agentic/social/trust/helpers/trust_map'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,23 +10,26 @@ module Legion
         module Trust
           module Runners
             module Trust
-              include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
-                                                          Legion::Extensions::Helpers.const_defined?(:Lex, false)
+              extend self
+              include Legion::Logging::Helper
 
-              def get_trust(agent_id:, domain: :general, partner_identity: nil, **)
-                entry = trust_map.get(agent_id, domain: domain, partner_identity: partner_identity)
+              def trust(agent_id:, domain: :general, partner_identity: nil, **)
+                entry = trust_map.entry(agent_id: agent_id, domain: domain, partner_identity: partner_identity)
                 if entry
-                  log.debug "[trust] get agent=#{agent_id} domain=#{domain} composite=#{entry[:composite].round(2)}"
+                  log.debug '[trust] lookup found=true'
                   { found: true, trust: entry }
                 else
-                  log.debug "[trust] get agent=#{agent_id} domain=#{domain} not found"
+                  log.debug '[trust] lookup found=false'
                   { found: false, agent_id: agent_id, domain: domain }
                 end
               end
 
+              # Retain the existing mesh runner name while clients move to trust.
+              alias get_trust trust
+
               def record_trust_interaction(agent_id:, positive:, domain: :general, partner_identity: nil, **)
-                entry = trust_map.record_interaction(agent_id, domain: domain, positive: positive, partner_identity: partner_identity)
-                msg = "[trust] interaction: agent=#{agent_id} domain=#{domain} positive=#{positive} " \
+                entry = trust_map.record_interaction(agent_id: agent_id, domain: domain, positive: positive, partner_identity: partner_identity)
+                msg = "[trust] interaction positive=#{positive} " \
                       "composite=#{entry[:composite].round(2)} total=#{entry[:interaction_count]}"
                 log.info msg
                 {
@@ -36,10 +42,10 @@ module Legion
               end
 
               def reinforce_trust_dimension(agent_id:, dimension:, domain: :general, amount: nil, partner_identity: nil, **)
-                amt = amount || Helpers::TrustModel::TRUST_REINFORCEMENT
-                trust_map.reinforce_dimension(agent_id, domain: domain, dimension: dimension, amount: amt, partner_identity: partner_identity)
-                entry = trust_map.get(agent_id, domain: domain, partner_identity: partner_identity)
-                log.debug "[trust] reinforce: agent=#{agent_id} dimension=#{dimension} amount=#{amt} composite=#{entry[:composite].round(2)}"
+                amt = amount || Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_REINFORCEMENT
+                trust_map.reinforce_dimension(agent_id: agent_id, domain: domain, dimension: dimension, amount: amt, partner_identity: partner_identity)
+                entry = trust_map.entry(agent_id: agent_id, domain: domain, partner_identity: partner_identity)
+                log.debug "[trust] reinforce amount=#{amt} composite=#{entry[:composite].round(2)}"
                 { agent_id: agent_id, domain: domain, dimension: dimension, composite: entry[:composite] }
               end
 
@@ -50,7 +56,7 @@ module Legion
               end
 
               def trusted_agents(domain: :general, min_trust: nil, partner_identity: nil, **)
-                min = min_trust || Helpers::TrustModel::TRUST_CONSIDER_THRESHOLD
+                min = min_trust || Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_CONSIDER_THRESHOLD
                 agents = trust_map.trusted_agents(domain: domain, min_trust: min, partner_identity: partner_identity)
                 log.debug "[trust] trusted agents: domain=#{domain} min=#{min} count=#{agents.size}"
                 { agents: agents, count: agents.size }
@@ -69,7 +75,7 @@ module Legion
               private
 
               def trust_map
-                @trust_map ||= Helpers::TrustMap.new
+                @trust_map ||= Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap.new
               end
             end
           end

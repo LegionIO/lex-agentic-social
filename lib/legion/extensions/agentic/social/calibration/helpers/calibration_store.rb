@@ -1,5 +1,13 @@
 # frozen_string_literal: true
 
+require 'digest/sha2'
+require 'time'
+require 'legion/json'
+require 'legion/logging'
+require 'legion/extensions/agentic/social/calibration/helpers/constants'
+require 'legion/extensions/agentic/social/calibration/feedback'
+require 'legion/extensions/agentic/social/calibration/helpers/receipts'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,193 +15,231 @@ module Legion
         module Calibration
           module Helpers
             class CalibrationStore
+              include Legion::Logging::Helper
+
               attr_reader :weights, :history
 
-              def initialize
-                @weights = Constants::ADVISORY_TYPES.to_h do |type|
-                  [type.to_s, Constants::NEUTRAL_SCORE]
+              def initialize(identity: nil, agent_id: nil, **)
+                @identity = identity.to_s.dup.freeze unless identity.nil?
+                @agent_id = agent_id.to_s.dup.freeze unless agent_id.nil?
+                raise ArgumentError, 'missing owner' if (@identity || @agent_id) && @identity.to_s.strip.empty?
+                raise ArgumentError, 'missing agent' if @agent_id&.strip&.empty?
+
+                @scope = @identity && Digest::SHA256.hexdigest(Legion::JSON.dump([@agent_id, @identity]))
+                @receipts = Legion::Extensions::Agentic::Social::Calibration::Helpers::Receipts.new(identity: @identity, agent_id: @agent_id)
+                @weights = Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::ADVISORY_TYPES.to_h do |type|
+                  [type.to_s, Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::NEUTRAL_SCORE]
                 end
                 @history = {}
-                @pending_advisories = {}
-                @evaluated_advisories = {}
                 @partner_baselines = { 'avg_latency' => nil, 'avg_length' => nil }
                 @dirty = false
+                @mutex = Mutex.new
               end
 
-              def dirty?
-                @dirty
+              def dirty?(**)
+                @mutex.synchronize { @dirty }
               end
 
-              def mark_clean!
-                @dirty = false
+              def mark_clean!(**)
+                @mutex.synchronize { @dirty = false }
                 self
               end
 
-              def record_advisory(advisory_id:, advisory_types:, applied: nil, identity: nil)
-                return if identity && applied&.dig(:identity) && identity.to_s != applied[:identity].to_s
-
-                expire_advisories!
-                return if @evaluated_advisories.key?(advisory_id) || @pending_advisories.key?(advisory_id)
-
-                attribution = (applied || {}).slice(:identity, :exchange_id, :conversation_id).compact
-                attribution[:identity] = identity unless identity.nil?
-                @pending_advisories[advisory_id] = {
-                  advisory_id:    advisory_id,
-                  advisory_types: Array(advisory_types).map(&:to_s).uniq,
-                  applied:        applied,
-                  attribution:    attribution,
-                  timestamp:      Time.now.utc
-                }
-              end
-
-              def evaluate_reaction(observation:)
-                expire_advisories!
-                candidates = @pending_advisories.values.select { |meta| matches_observation?(meta, observation) }
-                return nil unless candidates.one?
-
-                meta = candidates.first
-                return nil if meta[:advisory_types].empty?
-
-                reaction_score = compute_reaction_score(observation)
-                confidence = compute_confidence(observation)
-                deltas = meta[:advisory_types].map do |type|
-                  apply_delta(type: type, reaction_score: reaction_score, confidence: confidence)
+              # A registry caller can retain a store after another thread removes
+              # that scope. Late feedback must not revive or flush the old state.
+              def erase!(**)
+                @mutex.synchronize do
+                  @receipts = nil
+                  @weights.transform_values! { Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::NEUTRAL_SCORE }
+                  @history.clear
+                  @partner_baselines.transform_values! { nil }
+                  @dirty = false
                 end
-
-                @pending_advisories.delete(meta[:advisory_id])
-                @evaluated_advisories[meta[:advisory_id]] = meta[:timestamp]
-                @dirty = true
-                { success: true, deltas: deltas, reaction_score: reaction_score, applied: meta[:applied] }
+                true
               end
 
-              def calibration_weights
-                @weights.dup
-              end
+              def record_advisory(advisory_id:, advisory_types:, applied: nil, identity: @identity, agent_id: @agent_id, **)
+                return false if @identity && identity&.to_s != @identity
+                return false unless agent_id&.to_s == @agent_id
 
-              def detect_explicit_feedback(content)
-                text = content.to_s
-                return :negative if text.match?(Constants::NEGATIVE_PATTERNS)
-                return :positive if text.match?(Constants::POSITIVE_PATTERNS)
+                @mutex.synchronize do
+                  return false unless @receipts
 
-                :neutral
-              end
-
-              def update_baseline(latency:, length:)
-                { 'avg_latency' => latency, 'avg_length' => length }.each do |key, value|
-                  next if value.nil?
-
-                  previous = @partner_baselines[key]
-                  @partner_baselines[key] = previous ? (previous * 0.9) + (value.to_f * 0.1) : value.to_f
+                  @receipts.record(advisory_id: advisory_id, advisory_types: advisory_types, applied: applied, identity: identity)
                 end
               end
 
-              def to_apollo_entries
-                entries = []
+              def evaluate_reaction(observation:, legacy_only: false, **)
+                return unless observation.is_a?(Hash)
 
-                content = Legion::JSON.dump({
-                                              'weights'    => @weights,
-                                              'baselines'  => @partner_baselines,
-                                              'updated_at' => Time.now.utc.iso8601
-                                            })
-                entries << { content: content, tags: Constants::WEIGHTS_TAGS.dup + ['partner'] }
+                feedback = Legion::Extensions::Agentic::Social::Calibration.feedback(**observation)
+                @mutex.synchronize do
+                  receipt = @receipts&.match(observation: observation, legacy_only: legacy_only)
+                  return unless receipt
 
-                @history.each do |type, events|
-                  hist_content = Legion::JSON.dump({
-                                                     'advisory_type'  => type,
-                                                     'events'         => events.last(Constants::MAX_HISTORY),
-                                                     'current_weight' => @weights[type]
-                                                   })
-                  entries << { content: hist_content, tags: Constants::HISTORY_TAG_PREFIX + [type] }
+                  legacy = receipt[:legacy]
+                  if feedback == :neutral && !(legacy && Legion::Extensions::Agentic::Social::Calibration::Feedback.direct_turn?(**observation))
+                    neutral = Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::NEUTRAL_SCORE
+                    return { success: true, skipped: :neutral_feedback, reaction_score: neutral, deltas: [] }
+                  end
+
+                  score = reaction_score(feedback: feedback, observation: observation)
+                  confidence = legacy ? legacy_confidence(observation: observation) : 1.0
+                  deltas = receipt[:types].map { |type| apply_delta(type: type, reaction_score: score, confidence: confidence) }
+                  applied = receipt[:applied]
+                  @receipts.consume!(receipt: receipt, feedback_id: observation[:feedback_id])
+                  @dirty = true
+                  { success: true, deltas: deltas, feedback: feedback, reaction_score: score, applied: applied }
                 end
-
-                entries
               end
 
-              def from_apollo(store:)
-                result = store.query(text: 'bond calibration weights', tags: Constants::WEIGHTS_TAGS)
+              def calibration_weights(**)
+                @mutex.synchronize { @weights.dup }
+              end
+
+              def detect_explicit_feedback(content:, **metadata)
+                Legion::Extensions::Agentic::Social::Calibration.feedback(content: content, **metadata)
+              end
+
+              # Only legacy receipts use cadence as evidence. Agent-scoped
+              # receipts and delivered adjustments require explicit feedback.
+              def update_baseline(latency:, length:, **)
+                @mutex.synchronize do
+                  return unless @receipts
+
+                  { 'avg_latency' => latency, 'avg_length' => length }.each do |key, value|
+                    next unless measurement?(value: value)
+
+                    previous = @partner_baselines[key]
+                    @partner_baselines[key] = previous ? (previous * 0.9) + (value.to_f * 0.1) : value.to_f
+                  end
+                end
+              end
+
+              def to_apollo_entries(**)
+                @mutex.synchronize do
+                  return [] unless @receipts
+
+                  limit = Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::MAX_HISTORY
+                  entries = [entry(tags: Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::WEIGHTS_TAGS + ['partner'],
+                                   data: { weights: @weights, baselines: @partner_baselines, updated_at: Time.now.utc.iso8601 })]
+                  @history.each do |type, events|
+                    entries << entry(tags: Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::HISTORY_TAG_PREFIX + [type],
+                                     data: { advisory_type: type, events: events.last(limit), current_weight: @weights[type] })
+                  end
+                  entries
+                end
+              end
+
+              def from_apollo(store:, **)
+                tags = Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::WEIGHTS_TAGS + scope_tags
+                result = store.query(text: 'bond calibration weights', tags: tags)
                 return false unless result[:success] && result[:results]&.any?
 
-                entry = result[:results].first
-                parsed = ::JSON.parse(entry[:content])
-                @weights.merge!(parsed['weights']) if parsed['weights']
-                @partner_baselines = parsed['baselines'] if parsed['baselines']
+                parsed = Legion::JSON.load(result[:results].first[:content])
+                return false unless valid_snapshot?(parsed)
+
+                @mutex.synchronize do
+                  return false unless @receipts
+
+                  @weights.merge!(parsed[:weights].transform_keys(&:to_s))
+                  @partner_baselines.merge!(parsed[:baselines].transform_keys(&:to_s)) if parsed[:baselines]
+                end
                 true
+              rescue Legion::JSON::ParseError => e
+                error = e.class.new('Invalid calibration data')
+                frames = e.backtrace_locations || caller_locations(0, 8)
+                error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
+                handle_exception(error, level: :warn, operation: :decode_calibration)
+                false
+              rescue ArgumentError, NameError, TypeError, IndexError, FrozenError => e
+                raise e
               rescue StandardError => e
-                Legion::Logging.warn("[calibration_store] from_apollo error: #{e.message}")
+                error = StandardError.new('Unable to restore private calibration')
+                frames = e.backtrace_locations || caller_locations(0, 8)
+                error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
+                handle_exception(error, level: :warn, operation: :restore_calibration, source_class: e.class.name)
                 false
               end
 
               private
 
-              def expire_advisories!
-                cutoff = Time.now.utc - 3600
-                @pending_advisories.delete_if { |_id, meta| meta[:timestamp] < cutoff }
-                @evaluated_advisories.delete_if { |_id, timestamp| timestamp < cutoff }
+              def reaction_score(feedback:, observation:)
+                strength = Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::FEEDBACK_STRENGTH
+                return (1.0 + strength) / 2.0 if feedback == :positive
+                return (1.0 - strength) / 2.0 unless feedback == :neutral
+
+                legacy_score(observation: observation)
               end
 
-              def matches_observation?(meta, observation)
-                return false if observation[:advisory_id] && observation[:advisory_id] != meta[:advisory_id]
-
-                attribution = meta[:attribution]
-                return false unless attribution.all? do |key, value|
-                  !value.to_s.strip.empty? && observation[key] && observation[key].to_s == value.to_s
-                end
-
-                %i[identity exchange_id conversation_id].none? do |key|
-                  observation[key] && !attribution.key?(key)
-                end
-              end
-
-              def compute_reaction_score(observation)
+              # Preserve the pre-delivery scoring contract against the previous
+              # baseline. The matching receipt, never the caller, selects it.
+              def legacy_score(observation:)
+                weights = Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::SIGNAL_WEIGHTS
                 score = 0.0
-
-                feedback = detect_explicit_feedback(observation[:content] || '')
-                return (1.0 + Constants::SIGNAL_WEIGHTS[:explicit_feedback]) / 2.0 if feedback == :positive
-                return (1.0 - Constants::SIGNAL_WEIGHTS[:explicit_feedback]) / 2.0 if feedback == :negative
-
-                if @partner_baselines['avg_latency']&.positive? && observation[:latency]
-                  ratio = observation[:latency].to_f / @partner_baselines['avg_latency']
-                  score += Constants::SIGNAL_WEIGHTS[:response_latency] * calibration_response_latency_signal(ratio)
+                latency = @partner_baselines['avg_latency']
+                if latency&.positive? && measurement?(value: observation[:latency])
+                  ratio = observation[:latency].to_f / latency
+                  score += weights[:response_latency] if ratio < 0.8
+                  score -= weights[:response_latency] if ratio > 1.5
                 end
 
-                if @partner_baselines['avg_length'] && observation[:content_length]
-                  ratio = observation[:content_length].to_f / [@partner_baselines['avg_length'], 1].max
-                  score += Constants::SIGNAL_WEIGHTS[:message_length] * calibration_message_length_signal(ratio)
+                length = @partner_baselines['avg_length']
+                if length && measurement?(value: observation[:content_length])
+                  ratio = observation[:content_length].to_f / [length, 1].max
+                  score += weights[:message_length] if ratio > 0.5
+                  score -= weights[:message_length] if ratio < 0.5
                 end
-
-                score += Constants::SIGNAL_WEIGHTS[:direct_address] if observation[:direct_address]
-                score -= Constants::SIGNAL_WEIGHTS[:continuation] if observation[:continuation] == false
-                score += Constants::SIGNAL_WEIGHTS[:continuation] if observation[:continuation] == true
-
+                score += weights[:direct_address] if observation[:direct_address] == true
+                score += weights[:continuation] if observation[:continuation] == true
+                score -= weights[:continuation] if observation[:continuation] == false
                 ((score + 1.0) / 2.0).clamp(0.0, 1.0)
               end
 
-              def calibration_response_latency_signal(ratio)
-                return 1.0 if ratio < 0.8
-                return -1.0 if ratio > 1.5
-
-                0.0
-              end
-
-              def calibration_message_length_signal(ratio)
-                return 1.0 if ratio > 0.5
-                return -1.0 if ratio < 0.5
-
-                0.0
-              end
-
-              def compute_confidence(observation)
+              def legacy_confidence(observation:)
                 signals = 0
-                signals += 1 if observation[:content].to_s.length.positive?
-                signals += 1 if observation[:latency]
-                signals += 1 if observation[:content_length]
+                signals += 1 unless observation[:content].to_s.empty?
+                signals += 1 if measurement?(value: observation[:latency])
+                signals += 1 if measurement?(value: observation[:content_length])
                 signals += 1 if observation.key?(:direct_address)
                 (signals / 4.0).clamp(0.2, 1.0)
               end
 
+              def measurement?(value:)
+                value.is_a?(Numeric) && value.real? && value.to_f.finite? && value >= 0
+              end
+
+              def scope_tags
+                @scope ? ["cal:#{@scope[0, 60]}"] : []
+              end
+
+              def entry(tags:, data:)
+                { content: Legion::JSON.dump(data.merge(calibration_scope: @scope).compact), tags: tags + scope_tags,
+                  source_channel: 'gaia', access_scope: 'private', identity_principal_id: nil }
+              end
+
+              def valid_snapshot?(parsed)
+                return false unless parsed.is_a?(Hash) && parsed[:calibration_scope] == @scope
+                return false if parsed[:identity] && parsed[:identity].to_s != @identity
+                return false unless parsed[:weights].is_a?(Hash) && !parsed[:weights].empty?
+                return false unless parsed[:weights].all? do |type, score|
+                  Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants.advisory_type?(type: type) &&
+                  score.is_a?(Numeric) && score.finite? && score.between?(0.0, 1.0)
+                end
+
+                valid_baselines?(parsed[:baselines])
+              end
+
+              def valid_baselines?(baseline)
+                baseline.nil? || (baseline.is_a?(Hash) && baseline.all? do |key, value|
+                  @partner_baselines.key?(key.to_s) && (value.nil? || (value.is_a?(Numeric) && value.finite? && value >= 0))
+                end)
+              end
+
               def apply_delta(type:, reaction_score:, confidence:)
-                delta = (reaction_score - Constants::NEUTRAL_SCORE) * confidence * Constants::EMA_ALPHA
-                old_weight = @weights[type] || Constants::NEUTRAL_SCORE
+                baseline = Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::NEUTRAL_SCORE
+                delta = (reaction_score - baseline) * confidence * Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::EMA_ALPHA
+                old_weight = @weights.fetch(type, baseline)
                 new_weight = (old_weight + delta).clamp(0.0, 1.0)
                 @weights[type] = new_weight
 
@@ -208,7 +254,7 @@ module Legion
 
                 @history[type] ||= []
                 @history[type] << event
-                @history[type] = @history[type].last(Constants::MAX_HISTORY)
+                @history[type] = @history[type].last(Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::MAX_HISTORY)
 
                 {
                   advisory_type:  type,
