@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/agentic/social/version'
+require 'legion/extensions/agentic/social/settings'
 require 'legion/extensions/agentic/social/mirror'
 require 'legion/extensions/agentic/social/entrainment'
 require 'legion/extensions/agentic/social/symbiosis'

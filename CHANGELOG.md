@@ -4,11 +4,14 @@
 
 ### Dependencies
 - Require `legion-logging` 1.5.0 or later for native exception reporting in standalone and hosted use.
+- Require `legion-settings` 1.4.5 or later for nested extension settings and partial defaults.
 
 ### Added
+- Configure clarification timing and evidence, calibration and receipt limits, consent recommendations, trust, bond health and prediction scoring under `extensions.agentic.social`. Preserve existing defaults, fixed replay protection, pending approval deadlines and private snapshot formats.
 - Evaluate optional clarification inside a current partner conversation using relevant uncertainty, verified owner scope, explicit opt-in and prior reactions. Respect withdrawal and suppress repeated or unwanted prompts. The evaluator never sends a message or grants an action.
 
 ### Changed
+- Accept GAIA’s optional or required `identity:` keyword for scoped attachment settings. Continue withholding snapshots from positional-only hosts.
 - Preserve signed reaction scoring and prior baselines for legacy advisories. Agent-bound and delivered receipts still require a matching advisory ID and explicit human feedback.
 - Restore a single partner's trust through an explicitly scoped private snapshot. Deployment snapshots continue to exclude partner ratings.
 - Restrict hosted bond reflection to verified agent and partner records. Skip unscoped history, reference-only Apollo and unsupported hosts. Redact storage failures and surface programming errors.

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/social/helpers/policy'
+
 module Legion
   module Extensions
     module Agentic
@@ -89,7 +91,7 @@ module Legion
                         when :incorrect         then 0.0
                         else return
                         end
-                alpha = Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Constants::PREDICTION_ALPHA
+                alpha = Legion::Extensions::Agentic::Social::Helpers::Policy.theory_of_mind[:prediction_alpha]
                 @prediction_accuracy = (@prediction_accuracy * (1.0 - alpha)) + (score * alpha)
                 @interaction_count += 1
                 touch

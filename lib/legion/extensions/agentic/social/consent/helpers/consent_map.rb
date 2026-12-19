@@ -4,6 +4,7 @@ require 'legion/logging'
 require 'legion/json'
 require 'legion/data/helper'
 require 'legion/data/local'
+require 'legion/extensions/agentic/social/helpers/policy'
 require 'legion/extensions/agentic/social/consent/helpers/tiers'
 
 module Legion
@@ -15,8 +16,6 @@ module Legion
             class ConsentMap
               include Legion::Logging::Helper
               include Legion::Data::Helper
-
-              APPROVAL_TIMEOUT = 259_200 # 72 hours
 
               attr_reader :domains
 
@@ -35,18 +34,20 @@ module Legion
               def change_tier(domain:, tier:, **)
                 return unless Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers.valid_tier?(tier: tier)
 
+                limit = Legion::Extensions::Agentic::Social::Helpers::Policy.consent[:history_limit]
                 ensure_domain(domain)
                 entry = @domains[domain]
                 old_tier = entry[:tier]
                 if old_tier != tier
                   entry[:pending_tier] = nil
                   entry[:pending_since] = nil
+                  entry[:pending_timeout] = nil
                   entry[:pending_requested_by] = nil
                 end
                 entry[:tier] = tier
                 entry[:last_changed_at] = Time.now.utc
                 entry[:history] << { from: old_tier, to: tier, at: Time.now.utc }
-                entry[:history].shift while entry[:history].size > 50
+                entry[:history].shift while entry[:history].size > limit
                 persist!
               end
 
@@ -70,28 +71,22 @@ module Legion
               end
 
               def eligible_for_change?(domain:, **)
-                entry = @domains[domain]
-                return false unless entry && entry[:total_actions] >= Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers::MIN_ACTIONS_TO_PROMOTE
-
-                if entry[:last_changed_at]
-                  (Time.now.utc - entry[:last_changed_at]) >= Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers::PROMOTION_COOLDOWN
-                else
-                  true
-                end
+                eligible?(domain: domain, policy: Legion::Extensions::Agentic::Social::Helpers::Policy.consent)
               end
 
               def evaluate_promotion(domain:, **)
-                return :ineligible unless eligible_for_change?(domain: domain)
+                policy = Legion::Extensions::Agentic::Social::Helpers::Policy.consent
+                return :ineligible unless eligible?(domain: domain, policy: policy)
 
                 rate = success_rate(domain: domain)
                 current = tier(domain: domain)
 
-                if rate >= Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers::PROMOTION_THRESHOLD
+                if rate >= policy[:promotion_threshold]
                   promoted = Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers.promote(current_tier: current)
                   return :already_max if promoted == current
 
                   :promote
-                elsif rate < Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers::DEMOTION_THRESHOLD
+                elsif rate < policy[:demotion_threshold]
                   demoted = Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers.demote(current_tier: current)
                   return :already_min if demoted == current
 
@@ -113,10 +108,12 @@ module Legion
               end
 
               def request_approval(domain:, proposed_tier:, requested_by: 'system', **)
+                timeout = Legion::Extensions::Agentic::Social::Helpers::Policy.consent[:approval_timeout_seconds]
                 ensure_domain(domain)
                 entry = @domains[domain]
                 entry[:pending_tier] = proposed_tier
                 entry[:pending_since] = Time.now
+                entry[:pending_timeout] = timeout
                 entry[:pending_requested_by] = requested_by
                 persist!
                 entry
@@ -128,6 +125,7 @@ module Legion
 
                 entry[:pending_tier] = nil
                 entry[:pending_since] = nil
+                entry[:pending_timeout] = nil
                 entry[:pending_requested_by] = nil
                 persist!
                 entry
@@ -140,11 +138,15 @@ module Legion
                 !entry[:pending_tier].nil?
               end
 
-              def pending_expired?(domain:, timeout: APPROVAL_TIMEOUT, **)
+              def pending_expired?(domain:, timeout: nil, **)
                 entry = @domains[domain]
                 return false unless entry && entry[:pending_since]
 
-                Time.now - entry[:pending_since] > timeout
+                # A sweep can shorten the window, never extend an earlier grant request.
+                lifetime = entry[:pending_timeout]
+                return true unless lifetime
+
+                Time.now - entry[:pending_since] > [lifetime, timeout].compact.min
               end
 
               def save_to_local(**)
@@ -203,13 +205,21 @@ module Legion
 
               private
 
+              def eligible?(domain:, policy:, **)
+                entry = @domains[domain]
+                return false unless entry && entry[:total_actions] >= policy[:min_actions]
+
+                !entry[:last_changed_at] || (Time.now.utc - entry[:last_changed_at]) >= policy[:cooldown_seconds]
+              end
+
               def restore_history(raw)
                 return [] if raw.nil?
 
                 rows = Legion::JSON.load(raw)
                 return [] unless rows.is_a?(Array)
 
-                rows.last(50).filter_map do |row|
+                # Existing history is decoded at its original capacity, independent of policy.
+                rows.last(Legion::Extensions::Agentic::Social::CONSENT_HISTORY_CAPACITY).filter_map do |row|
                   next unless row.is_a?(Hash)
 
                   from = Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers::TIERS.find { |tier| tier.to_s == row[:from] }
@@ -238,6 +248,7 @@ module Legion
                   history:              [],
                   pending_tier:         nil,
                   pending_since:        nil,
+                  pending_timeout:      nil,
                   pending_requested_by: nil
                 }
               end

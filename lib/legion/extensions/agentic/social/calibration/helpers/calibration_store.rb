@@ -4,6 +4,7 @@ require 'digest/sha2'
 require 'time'
 require 'legion/json'
 require 'legion/logging'
+require 'legion/extensions/agentic/social/helpers/policy'
 require 'legion/extensions/agentic/social/calibration/helpers/constants'
 require 'legion/extensions/agentic/social/calibration/feedback'
 require 'legion/extensions/agentic/social/calibration/helpers/receipts'
@@ -83,9 +84,12 @@ module Legion
                     return { success: true, skipped: :neutral_feedback, reaction_score: neutral, deltas: [] }
                   end
 
-                  score = reaction_score(feedback: feedback, observation: observation)
-                  confidence = legacy ? legacy_confidence(observation: observation) : 1.0
-                  deltas = receipt[:types].map { |type| apply_delta(type: type, reaction_score: score, confidence: confidence) }
+                  policy = Legion::Extensions::Agentic::Social::Helpers::Policy.calibration
+                  score = reaction_score(feedback: feedback, observation: observation, policy: policy)
+                  confidence = legacy ? legacy_confidence(observation: observation, policy: policy) : policy[:delivered_confidence]
+                  deltas = receipt[:types].map do |type|
+                    apply_delta(type: type, reaction_score: score, confidence: confidence, policy: policy)
+                  end
                   applied = receipt[:applied]
                   @receipts.consume!(receipt: receipt, feedback_id: observation[:feedback_id])
                   @dirty = true
@@ -107,11 +111,12 @@ module Legion
                 @mutex.synchronize do
                   return unless @receipts
 
+                  rate = Legion::Extensions::Agentic::Social::Helpers::Policy.calibration[:baseline_rate]
                   { 'avg_latency' => latency, 'avg_length' => length }.each do |key, value|
                     next unless measurement?(value: value)
 
                     previous = @partner_baselines[key]
-                    @partner_baselines[key] = previous ? (previous * 0.9) + (value.to_f * 0.1) : value.to_f
+                    @partner_baselines[key] = previous ? (previous * (1.0 - rate)) + (value.to_f * rate) : value.to_f
                   end
                 end
               end
@@ -120,7 +125,7 @@ module Legion
                 @mutex.synchronize do
                   return [] unless @receipts
 
-                  limit = Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::MAX_HISTORY
+                  limit = Legion::Extensions::Agentic::Social::CALIBRATION_HISTORY_CAPACITY
                   entries = [entry(tags: Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::WEIGHTS_TAGS + ['partner'],
                                    data: { weights: @weights, baselines: @partner_baselines, updated_at: Time.now.utc.iso8601 })]
                   @history.each do |type, events|
@@ -164,31 +169,31 @@ module Legion
 
               private
 
-              def reaction_score(feedback:, observation:)
-                strength = Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::FEEDBACK_STRENGTH
+              def reaction_score(feedback:, observation:, policy:, **)
+                strength = policy[:feedback_strength]
                 return (1.0 + strength) / 2.0 if feedback == :positive
                 return (1.0 - strength) / 2.0 unless feedback == :neutral
 
-                legacy_score(observation: observation)
+                legacy_score(observation: observation, policy: policy)
               end
 
               # Preserve the pre-delivery scoring contract against the previous
               # baseline. The matching receipt, never the caller, selects it.
-              def legacy_score(observation:)
-                weights = Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::SIGNAL_WEIGHTS
+              def legacy_score(observation:, policy:, **)
+                weights = policy[:legacy_weights]
                 score = 0.0
                 latency = @partner_baselines['avg_latency']
                 if latency&.positive? && measurement?(value: observation[:latency])
                   ratio = observation[:latency].to_f / latency
-                  score += weights[:response_latency] if ratio < 0.8
-                  score -= weights[:response_latency] if ratio > 1.5
+                  score += weights[:response_latency] if ratio < policy[:fast_latency_ratio]
+                  score -= weights[:response_latency] if ratio > policy[:slow_latency_ratio]
                 end
 
                 length = @partner_baselines['avg_length']
                 if length && measurement?(value: observation[:content_length])
                   ratio = observation[:content_length].to_f / [length, 1].max
-                  score += weights[:message_length] if ratio > 0.5
-                  score -= weights[:message_length] if ratio < 0.5
+                  score += weights[:message_length] if ratio > policy[:length_ratio]
+                  score -= weights[:message_length] if ratio < policy[:length_ratio]
                 end
                 score += weights[:direct_address] if observation[:direct_address] == true
                 score += weights[:continuation] if observation[:continuation] == true
@@ -196,13 +201,13 @@ module Legion
                 ((score + 1.0) / 2.0).clamp(0.0, 1.0)
               end
 
-              def legacy_confidence(observation:)
+              def legacy_confidence(observation:, policy:, **)
                 signals = 0
                 signals += 1 unless observation[:content].to_s.empty?
                 signals += 1 if measurement?(value: observation[:latency])
                 signals += 1 if measurement?(value: observation[:content_length])
                 signals += 1 if observation.key?(:direct_address)
-                (signals / 4.0).clamp(0.2, 1.0)
+                (signals / 4.0).clamp(policy[:min_confidence], 1.0)
               end
 
               def measurement?(value:)
@@ -236,9 +241,9 @@ module Legion
                 end)
               end
 
-              def apply_delta(type:, reaction_score:, confidence:)
+              def apply_delta(type:, reaction_score:, confidence:, policy:, **)
                 baseline = Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::NEUTRAL_SCORE
-                delta = (reaction_score - baseline) * confidence * Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::EMA_ALPHA
+                delta = (reaction_score - baseline) * confidence * policy[:learning_rate]
                 old_weight = @weights.fetch(type, baseline)
                 new_weight = (old_weight + delta).clamp(0.0, 1.0)
                 @weights[type] = new_weight
@@ -254,7 +259,7 @@ module Legion
 
                 @history[type] ||= []
                 @history[type] << event
-                @history[type] = @history[type].last(Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::MAX_HISTORY)
+                @history[type] = @history[type].last(policy[:history_limit])
 
                 {
                   advisory_type:  type,

@@ -3,6 +3,7 @@
 require 'time'
 require 'legion/json'
 require 'legion/logging'
+require 'legion/extensions/agentic/social/helpers/policy'
 require 'legion/extensions/agentic/social/snapshot_subject'
 require 'securerandom'
 
@@ -106,9 +107,10 @@ module Legion
                   interactions_seen:  model.interaction_count
                 }
 
+                limit = Legion::Extensions::Agentic::Social::Helpers::Policy.theory_of_mind[:prediction_history]
                 @prediction_mutex.synchronize do
                   @prediction_log << prediction.merge(predicted_at: Time.now.utc)
-                  trim_prediction_log
+                  @prediction_log.shift while @prediction_log.size > limit
                 end
 
                 prediction
@@ -231,10 +233,6 @@ module Legion
 
                 oldest = @agent_models.sort_by { |_, m| m.updated_at }
                 oldest.first(@agent_models.size - Constants::MAX_AGENT_MODELS).each { |id, _| @agent_models.delete(id) } # rubocop:disable Style/HashEachMethods
-              end
-
-              def trim_prediction_log
-                @prediction_log.shift while @prediction_log.size > 200
               end
 
               def serialize_beliefs(beliefs)

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/logging'
+require 'legion/extensions/agentic/social/helpers/policy'
 
 module Legion
   module Extensions
@@ -147,7 +148,7 @@ module Legion
                   agent_id:   agent_id,
                   domain:     :communication,
                   content:    channel,
-                  confidence: 0.7,
+                  confidence: Legion::Extensions::Agentic::Social::Helpers::Policy.theory_of_mind[:observation_confidence],
                   source:     :direct_observation
                 )
               end

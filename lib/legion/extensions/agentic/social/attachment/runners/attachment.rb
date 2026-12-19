@@ -5,6 +5,7 @@ require 'timeout'
 require 'sequel'
 require 'legion/json'
 require 'legion/logging'
+require 'legion/extensions/agentic/social/helpers/policy'
 require 'legion/extensions/agentic/social/snapshot_subject'
 require 'legion/extensions/agentic/social/attachment/helpers/constants'
 require 'legion/extensions/agentic/social/attachment/helpers/attachment_model'
@@ -212,7 +213,8 @@ module Legion
               end
 
               def bond_reflection(model:, patterns:, arc:)
-                health = compute_relationship_health(model, patterns, arc)
+                policy = Legion::Extensions::Agentic::Social::Helpers::Policy.attachment
+                health = compute_relationship_health(model: model, comm_patterns: patterns, arc_state: arc, weights: policy[:health_weights])
                 {
                   stage:                   model.bond_stage,
                   strength:                model.attachment_strength,
@@ -220,16 +222,16 @@ module Legion
                   health:                  health,
                   milestones_today:        arc[:milestones_today] || [],
                   narrative:               build_narrative(model, health, arc),
-                  absence_exceeds_pattern: absence_exceeds_pattern?(pattern: patterns)
+                  absence_exceeds_pattern: absence_exceeds_pattern?(pattern: patterns, multiplier: policy[:absence_gap_multiplier])
                 }
               end
 
-              def compute_relationship_health(model, comm_patterns, arc_state)
+              def compute_relationship_health(model:, comm_patterns:, arc_state:, weights:, **)
                 return 0.0 unless model
 
-                strength_component    = model.attachment_strength * 0.4
-                reciprocity_component = (arc_state[:reciprocity_balance] || 0.5) * 0.3
-                consistency_component = (comm_patterns[:consistency] || 0.5) * 0.3
+                strength_component    = model.attachment_strength * weights[:strength]
+                reciprocity_component = (arc_state[:reciprocity_balance] || 0.5) * weights[:reciprocity]
+                consistency_component = (comm_patterns[:consistency] || 0.5) * weights[:consistency]
                 (strength_component + reciprocity_component + consistency_component).clamp(0.0, 1.0)
               end
 
@@ -249,7 +251,7 @@ module Legion
 
               # Use the same subject-checked observation as the health score.
               # A freshly constructed memory runner has no interaction history.
-              def absence_exceeds_pattern?(pattern:)
+              def absence_exceeds_pattern?(pattern:, multiplier: Legion::Extensions::Agentic::Social::Helpers::Policy.attachment[:absence_gap_multiplier], **)
                 gap = pattern[:average_gap_seconds] || pattern[:avg_gap]
                 return false unless gap.is_a?(Numeric) && gap.finite? && gap.positive?
 
@@ -261,7 +263,7 @@ module Legion
                 rescue ArgumentError => e
                   raise IOError, 'Invalid interaction timestamp', e.backtrace, cause: nil
                 end
-                (Time.now - observed_at) > gap * 2.0
+                (Time.now - observed_at) > gap * multiplier
               end
             end
           end

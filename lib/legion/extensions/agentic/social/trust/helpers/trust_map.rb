@@ -3,6 +3,7 @@
 require 'time'
 require 'legion/json'
 require 'legion/logging'
+require 'legion/extensions/agentic/social/helpers/policy'
 require 'legion/extensions/agentic/social/snapshot_subject'
 require 'legion/extensions/agentic/social/trust/helpers/trust_model'
 
@@ -43,6 +44,7 @@ module Legion
               end
 
               def record_interaction(agent_id:, positive:, domain: :general, partner_identity: nil, **)
+                policy = Legion::Extensions::Agentic::Social::Helpers::Policy.trust
                 entry = ensure_entry(agent_id: agent_id, domain: domain, partner_identity: partner_identity)
                 entry[:interaction_count] += 1
                 entry[:last_interaction] = Time.now.utc
@@ -50,13 +52,13 @@ module Legion
                 dimensions = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_DIMENSIONS
                 if positive
                   entry[:positive_count] += 1
-                  reward = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_REINFORCEMENT
+                  reward = policy[:reinforcement]
                   dimensions.each do |dim|
                     entry[:dimensions][dim] = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel.clamp(value: entry[:dimensions][dim] + reward)
                   end
                 else
                   entry[:negative_count] += 1
-                  penalty = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_PENALTY
+                  penalty = policy[:penalty]
                   dimensions.each do |dim|
                     entry[:dimensions][dim] = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel.clamp(value: entry[:dimensions][dim] - penalty)
                   end
@@ -77,7 +79,7 @@ module Legion
               end
 
               def reinforce_dimension(agent_id:, dimension:, domain: :general, partner_identity: nil,
-                                      amount: Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_REINFORCEMENT, **)
+                                      amount: Legion::Extensions::Agentic::Social::Helpers::Policy.trust[:reinforcement], **)
                 entry = ensure_entry(agent_id: agent_id, domain: domain, partner_identity: partner_identity)
                 return unless Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_DIMENSIONS.include?(dimension)
 
@@ -88,9 +90,9 @@ module Legion
               end
 
               def decay_all(**)
+                rate = Legion::Extensions::Agentic::Social::Helpers::Policy.trust[:decay_rate]
                 decayed = 0
                 @entries.each_value do |entry|
-                  rate = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_DECAY_RATE
                   Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_DIMENSIONS.each do |dim|
                     old = entry[:dimensions][dim]
                     entry[:dimensions][dim] = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel.clamp(value: old - rate)
@@ -103,7 +105,7 @@ module Legion
               end
 
               def trusted_agents(domain: :general, partner_identity: nil,
-                                 min_trust: Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_CONSIDER_THRESHOLD, **)
+                                 min_trust: Legion::Extensions::Agentic::Social::Helpers::Policy.trust[:consider_threshold], **)
                 selected = @entries.filter_map do |(owner, _agent, _domain), entry|
                   next unless owner == partner_identity&.to_s
 
@@ -113,7 +115,7 @@ module Legion
               end
 
               def delegatable_agents(domain: :general, partner_identity: nil, **)
-                threshold = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_DELEGATE_THRESHOLD
+                threshold = Legion::Extensions::Agentic::Social::Helpers::Policy.trust[:delegate_threshold]
                 trusted_agents(domain: domain, min_trust: threshold, partner_identity: partner_identity)
               end
 

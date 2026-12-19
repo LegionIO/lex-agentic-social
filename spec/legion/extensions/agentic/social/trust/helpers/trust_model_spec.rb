@@ -30,41 +30,42 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel d
     end
   end
 
-  describe 'threshold constants' do
-    it 'TRUST_CONSIDER_THRESHOLD is 0.3' do
-      expect(described_class::TRUST_CONSIDER_THRESHOLD).to eq(0.3)
+  describe 'trust settings' do
+    let(:defaults) { Legion::Extensions::Agentic::Social.default_settings[:trust] }
+    it 'the consideration threshold is 0.3' do
+      expect(defaults[:consider_threshold]).to eq(0.3)
     end
 
-    it 'TRUST_DELEGATE_THRESHOLD is 0.7' do
-      expect(described_class::TRUST_DELEGATE_THRESHOLD).to eq(0.7)
+    it 'the delegation threshold is 0.7' do
+      expect(defaults[:delegate_threshold]).to eq(0.7)
     end
 
     it 'delegate threshold is higher than consider threshold' do
-      expect(described_class::TRUST_DELEGATE_THRESHOLD).to be > described_class::TRUST_CONSIDER_THRESHOLD
+      expect(defaults[:delegate_threshold]).to be > defaults[:consider_threshold]
     end
 
-    it 'TRUST_DECAY_RATE is 0.005' do
-      expect(described_class::TRUST_DECAY_RATE).to eq(0.005)
+    it 'the decay rate is 0.005' do
+      expect(defaults[:decay_rate]).to eq(0.005)
     end
 
-    it 'TRUST_REINFORCEMENT is 0.05' do
-      expect(described_class::TRUST_REINFORCEMENT).to eq(0.05)
+    it 'the reinforcement is 0.05' do
+      expect(defaults[:reinforcement]).to eq(0.05)
     end
 
-    it 'TRUST_PENALTY is 0.15' do
-      expect(described_class::TRUST_PENALTY).to eq(0.15)
+    it 'the penalty is 0.15' do
+      expect(defaults[:penalty]).to eq(0.15)
     end
 
     it 'penalty is asymmetrically larger than reinforcement' do
-      expect(described_class::TRUST_PENALTY).to be > described_class::TRUST_REINFORCEMENT
+      expect(defaults[:penalty]).to be > defaults[:reinforcement]
     end
 
     it 'NEUTRAL_TRUST is 0.3' do
       expect(described_class::NEUTRAL_TRUST).to eq(0.3)
     end
 
-    it 'NEUTRAL_TRUST equals TRUST_CONSIDER_THRESHOLD (new agents are borderline trustworthy)' do
-      expect(described_class::NEUTRAL_TRUST).to eq(described_class::TRUST_CONSIDER_THRESHOLD)
+    it 'NEUTRAL_TRUST equals the consideration threshold (new agents are borderline trustworthy)' do
+      expect(described_class::NEUTRAL_TRUST).to eq(defaults[:consider_threshold])
     end
   end
 

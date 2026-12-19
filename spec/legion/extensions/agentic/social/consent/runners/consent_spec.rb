@@ -139,7 +139,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Consent::Runners::Consent do
 
     it 'rejects an expired approval even before the scheduled expiry sweep runs' do
       now = Time.utc(2026, 12, 18)
-      timeout = Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap::APPROVAL_TIMEOUT
+      timeout = Legion::Extensions::Agentic::Social.default_settings[:consent][:approval_timeout_seconds]
       allow(Time).to receive(:now).and_return(now)
       client.request_autonomous_approval(domain: 'email')
       allow(Time).to receive(:now).and_return(now + timeout + 1)

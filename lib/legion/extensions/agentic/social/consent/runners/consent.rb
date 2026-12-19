@@ -159,7 +159,7 @@ module Legion
                 { rejected: true, domain: domain, rejected_by: rejected_by, reason: reason }
               end
 
-              def expire_pending_approvals(timeout: Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap::APPROVAL_TIMEOUT, **)
+              def expire_pending_approvals(timeout: nil, **)
                 map = consent_map
                 expired = 0
 

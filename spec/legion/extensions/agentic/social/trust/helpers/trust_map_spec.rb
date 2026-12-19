@@ -200,13 +200,13 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap do
       expect(map.decay_all).to eq(2)
     end
 
-    it 'reduces each dimension by TRUST_DECAY_RATE' do
+    it 'reduces each dimension by the configured decay rate' do
       map.ensure_entry(agent_id: agent_id)
       map.decay_all
       entry = map.entry(agent_id: agent_id)
       Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_DIMENSIONS.each do |dim|
         expected = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::NEUTRAL_TRUST -
-                   Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_DECAY_RATE
+                   Legion::Extensions::Agentic::Social.default_settings[:trust][:decay_rate]
         expect(entry[:dimensions][dim]).to be_within(0.0001).of(expected)
       end
     end
@@ -238,7 +238,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap do
       result = map.trusted_agents
       expect(result).not_to be_empty
       result.each do |entry|
-        expect(entry[:composite]).to be >= Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_CONSIDER_THRESHOLD
+        expect(entry[:composite]).to be >= Legion::Extensions::Agentic::Social.default_settings[:trust][:consider_threshold]
       end
     end
 
@@ -271,7 +271,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap do
   end
 
   describe '#delegatable_agents' do
-    it 'requires TRUST_DELEGATE_THRESHOLD (higher than trusted_agents default)' do
+    it 'requires the higher delegation threshold' do
       5.times { map.record_interaction(agent_id: agent_id, positive: true) }
       trusted = map.trusted_agents.size
       delegatable = map.delegatable_agents.size

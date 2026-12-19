@@ -33,7 +33,9 @@ module Legion
               # host is 0.12.0. Older positional lookups treat keywords as a
               # Hash, which silently misclassifies a partner as an ordinary peer.
               return unless defined?(Legion::Gaia::BondRegistry.partner?)
-              return unless Legion::Gaia::BondRegistry.method(:partner?).parameters.include?(%i[keyreq identity])
+
+              parameters = Legion::Gaia::BondRegistry.method(:partner?).parameters
+              return unless parameters.intersect?([%i[keyreq identity], %i[key identity]])
               return if defined?(Legion::Gaia::BondRegistry.blocked?) && Legion::Gaia::BondRegistry.blocked?(identity: identity)
 
               case Legion::Gaia::BondRegistry.partner?(identity: identity)

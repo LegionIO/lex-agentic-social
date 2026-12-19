@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/social/helpers/policy'
+
 module Legion
   module Extensions
     module Agentic
@@ -8,7 +10,6 @@ module Legion
           # Classify only a short, direct human reply. A match describes the
           # reply's intent. Ownership, correlation and permission are separate.
           module Feedback
-            MAX_BYTES = 512
             POSITIVE = [
               /\A(?:no worries[,! ]+thanks|thanks[,! ]+no worries)\z/,
               /\A(?:perfect[,! ]+don't change anything|don't change anything[,! ]+perfect)\z/,
@@ -48,12 +49,16 @@ module Legion
             end
 
             def classify(content:, **metadata)
-              return :neutral unless direct_turn?(**metadata) && valid_text?(content: content)
+              return :neutral unless direct_turn?(**metadata)
 
-              text = content.strip.downcase.tr('’', "'")
+              policy = Legion::Extensions::Agentic::Social::Helpers::Policy.calibration
+              return :neutral unless valid_text?(content: content, limit: policy[:max_feedback_bytes])
+
+              text = normalize(content: content)
               return :neutral if text.match?(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}"“”‘<>~\[\]{}\x23$*|\x60?]|(?<![a-z])'|'(?![a-z])/)
 
-              text = text.squeeze(' ').sub(/[.!]+\z/, '')
+              return :neutral if policy[:ignored_phrases].any? { |phrase| normalize(content: phrase) == text }
+
               return :negative if NEGATIVE.any? { |pattern| pattern.match?(text) }
               return :positive if POSITIVE.any? { |pattern| pattern.match?(text) }
               return :correction if CORRECTION.any? { |pattern| pattern.match?(text) }
@@ -66,11 +71,15 @@ module Legion
                 %w[assistant tool tool_result document system].include?(metadata[:source].to_s)
             end
 
-            def valid_text?(content:, **)
-              content.is_a?(String) && content.bytesize <= MAX_BYTES && content.valid_encoding? &&
+            def normalize(content:, **)
+              content.strip.downcase.tr('’', "'").squeeze(' ').sub(/[.!]+\z/, '')
+            end
+
+            def valid_text?(content:, limit:, **)
+              content.is_a?(String) && content.bytesize <= limit && content.valid_encoding? &&
                 [Encoding::UTF_8, Encoding::US_ASCII].include?(content.encoding)
             end
-            private_class_method :indirect?, :valid_text?
+            private_class_method :indirect?, :normalize, :valid_text?
           end
 
           def self.feedback(content: nil, source_type: :human_direct, content_type: :text, **metadata)

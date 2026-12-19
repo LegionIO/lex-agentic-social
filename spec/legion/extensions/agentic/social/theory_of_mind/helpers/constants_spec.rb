@@ -64,8 +64,8 @@ RSpec.describe Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Const
       expect(described_class::CONFIDENCE_THRESHOLD).to be_between(0.0, 1.0)
     end
 
-    it 'has PREDICTION_ALPHA between 0 and 1' do
-      expect(described_class::PREDICTION_ALPHA).to be_between(0.0, 1.0)
+    it 'has a prediction alpha between 0 and 1' do
+      expect(Legion::Extensions::Agentic::Social.default_settings[:theory_of_mind][:prediction_alpha]).to be_between(0.0, 1.0)
     end
   end
 end

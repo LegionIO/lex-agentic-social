@@ -40,7 +40,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Calibration::Helpers::Consta
 
   describe 'feedback boundaries' do
     it 'keeps explicit feedback strength in the unit interval' do
-      expect(Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::FEEDBACK_STRENGTH).to be_between(0.0, 1.0)
+      expect(Legion::Extensions::Agentic::Social.default_settings[:calibration][:feedback_strength]).to be_between(0.0, 1.0)
     end
 
     it 'provides no tags for automatic promotion of partner data' do

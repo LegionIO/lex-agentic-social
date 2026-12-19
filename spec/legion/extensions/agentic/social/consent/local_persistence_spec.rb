@@ -109,6 +109,22 @@ RSpec.describe Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap
       expect(map.domains['email'][:total_actions]).to eq(6)
     end
 
+    it 'keeps previously stored history when only the retention setting changes' do
+      map = described_class.new
+      map.change_tier(domain: 'calendar', tier: :act_notify)
+      map.change_tier(domain: 'calendar', tier: :human_only)
+      original = db[:consent_domains].where(domain_key: 'calendar').first
+      allow(Legion::Settings).to receive(:[]).and_call_original
+      allow(Legion::Settings).to receive(:[]).with(:extensions).and_return({ agentic: { social: { consent: { history_limit: 1 } } } })
+
+      restored = described_class.new
+      expect(restored.tier(domain: 'calendar')).to eq(:human_only)
+      expect(restored.domains['calendar'][:history].size).to eq(2)
+      expect(db[:consent_domains].where(domain_key: 'calendar').first).to eq(original)
+      restored.change_tier(domain: 'calendar', tier: :consult)
+      expect(restored.domains['calendar'][:history]).to match([include(from: :human_only, to: :consult)])
+    end
+
     it 'restores pending fields with default nil values' do
       db[:consent_domains].insert(
         domain_key:    'email',

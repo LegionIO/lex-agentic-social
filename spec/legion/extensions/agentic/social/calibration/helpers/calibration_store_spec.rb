@@ -296,7 +296,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Calibration::Helpers::Calibr
 
     it 'expires unconfirmed receipts without applying credit' do
       store.record_advisory(advisory_id: 'id', advisory_types: types, applied: receipt)
-      allow(Time).to receive(:now).and_return(Time.now + Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::ADVISORY_TTL + 1)
+      allow(Time).to receive(:now).and_return(Time.now + Legion::Extensions::Agentic::Social.default_settings[:calibration][:advisory_ttl_seconds] + 1)
       expect(store.evaluate_reaction(observation: observation)).to be_nil
       expect(store.history).to be_empty
     end

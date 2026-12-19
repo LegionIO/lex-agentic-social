@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/logging'
+require 'legion/extensions/agentic/social/helpers/policy'
 require 'legion/extensions/agentic/social/trust/helpers/trust_map'
 
 module Legion
@@ -42,7 +43,7 @@ module Legion
               end
 
               def reinforce_trust_dimension(agent_id:, dimension:, domain: :general, amount: nil, partner_identity: nil, **)
-                amt = amount || Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_REINFORCEMENT
+                amt = amount || Legion::Extensions::Agentic::Social::Helpers::Policy.trust[:reinforcement]
                 trust_map.reinforce_dimension(agent_id: agent_id, domain: domain, dimension: dimension, amount: amt, partner_identity: partner_identity)
                 entry = trust_map.entry(agent_id: agent_id, domain: domain, partner_identity: partner_identity)
                 log.debug "[trust] reinforce amount=#{amt} composite=#{entry[:composite].round(2)}"
@@ -56,7 +57,7 @@ module Legion
               end
 
               def trusted_agents(domain: :general, min_trust: nil, partner_identity: nil, **)
-                min = min_trust || Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_CONSIDER_THRESHOLD
+                min = min_trust || Legion::Extensions::Agentic::Social::Helpers::Policy.trust[:consider_threshold]
                 agents = trust_map.trusted_agents(domain: domain, min_trust: min, partner_identity: partner_identity)
                 log.debug "[trust] trusted agents: domain=#{domain} min=#{min} count=#{agents.size}"
                 { agents: agents, count: agents.size }

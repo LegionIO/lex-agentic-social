@@ -65,7 +65,40 @@ Use `partner_identity:` on trust updates and lookups for a specific partner. The
 
 `Legion::Extensions::Agentic::Social::Initiative.evaluate` evaluates one relevant Memory hypothesis for the current answer. The caller supplies a verified `agent_id`, the relationship digest as `identity`, the `hypothesis`, an explicit boolean `enabled`, the epoch time `now` and the already scoped `history`. The result contains only `eligible`, `reason` and an optional `retry_at` deadline. The ordinary answer provider owns any wording in the person's language.
 
-Record delivered exposures as `asked`, with a hashed concept `id`, hashed topic `domain` and epoch `at`. Space questions one day apart across the relationship and one week apart per topic. A dismissal or correction suppresses the topic for 30 days. A decline or unwanted suggestion blocks the topic. Withdrawal blocks the relationship until explicitly re-enabled. GAIA owns persistence, consent and the history bound. Missing, malformed or excessive history suppresses clarification. The policy cannot send a message or authorize an action.
+Record delivered exposures as `asked`, with a hashed concept `id`, hashed topic `domain` and epoch `at`. By default, space questions one day apart across the relationship and one week apart per topic. A dismissal or correction suppresses the topic for 30 days. A decline or unwanted suggestion blocks the topic. Withdrawal blocks the relationship until explicitly re-enabled. GAIA owns persistence, consent and the history bound. Missing, malformed or excessive history suppresses clarification. The policy cannot send a message or authorize an action.
+
+## Deployment settings
+
+Use `extensions.agentic.social` in Legion settings. Hosted and standalone callers share the [same defaults](lib/legion/extensions/agentic/social/settings.rb). Only the keys you provide change. For example, this configuration spaces repeated questions about a topic ten days apart and lowers the time available to grade a delivered adjustment to fifteen minutes.
+
+```json
+{
+  "extensions": {
+    "agentic": {
+      "social": {
+        "initiative": { "cooldown_days": { "asked": 10 } },
+        "calibration": { "advisory_ttl_seconds": 900 }
+      }
+    }
+  }
+}
+```
+
+The extension validates each section on use. Invalid types, nonfinite values and inconsistent thresholds raise `ArgumentError`. Use positive integers for counts and durations, booleans for switches, and fractions from 0 to 1 for scores, rates and weights.
+
+| Section | Available settings and limits |
+|---|---|
+| `initiative` | `min_relevance`, `min_confidence`, `settled_confidence`, `min_evidence` (1–6), `confirm_single_inference`, `confirm_conflicts`, and `cooldown_days` for `unrelated`, `asked`, `dismissed` and `corrected`. The minimum confidence must be below the settled threshold. The two switches let an otherwise eligible hypothesis exceed that ceiling. |
+| `calibration` | `feedback_strength` (positive), `delivered_confidence`, `learning_rate`, `suppression_threshold`, `max_feedback_bytes` (up to 512) and `ignored_phrases` (an array of short literal replies to exclude from explicit grading). `max_advisories`, `advisory_ttl_seconds` and `history_limit` can be reduced from 256, 3600 and 50. |
+| `calibration` for older clients | `baseline_rate`, `min_confidence`, positive `length_ratio`, `fast_latency_ratio` between zero and one, `slow_latency_ratio` above one, and `legacy_weights` for `response_latency`, `message_length`, `direct_address` and `continuation`. These do not provide evidence on agent-bound deliveries. |
+| `consent` | `min_actions`, `cooldown_seconds`, `promotion_threshold` above `demotion_threshold`, `approval_timeout_seconds` up to 259200 and `history_limit` up to 50. Changing recommendations cannot grant autonomous access. |
+| `trust` | `initial_trust`, `consider_threshold`, `delegate_threshold`, `reinforcement`, `penalty` and `decay_rate`. The delegation threshold must exceed both initial trust and the consideration threshold. |
+| `attachment` | A positive `absence_gap_multiplier` and `health_weights` for `strength`, `reciprocity` and `consistency` summing to one. |
+| `theory_of_mind` | `prediction_alpha`, `observation_confidence` and `prediction_history` up to 200. |
+
+Explicit positive and negative feedback score `(1 ± feedback_strength) / 2`, giving 0.675 and 0.325 by default. Neutral is always 0.5. GAIA applies its own reaction thresholds, so a small strength can fall inside its neutral range. Suppression applies strictly below `suppression_threshold`.
+
+Receipt and approval deadlines are set when each request arrives. Changing settings cannot extend them. A shorter grading period keeps replay protection for the original hour. Existing trust snapshots retain their original interpretation. The settings cannot override opt-in, refusals, withdrawal, owner checks, private tags or delivery requirements.
 
 ## Actors
 

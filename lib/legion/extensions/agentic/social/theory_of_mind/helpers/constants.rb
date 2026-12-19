@@ -19,8 +19,6 @@ module Legion
 
               CONFIDENCE_THRESHOLD = 0.3
 
-              PREDICTION_ALPHA = 0.15
-
               STALE_BELIEF_THRESHOLD = 3600
 
               PERSPECTIVE_DIMENSIONS = %i[

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/social/helpers/policy'
+
 module Legion
   module Extensions
     module Agentic
@@ -12,9 +14,8 @@ module Legion
           MAX_HISTORY = 128
           GLOBAL = %w[withdrawn re_enabled].freeze
           REFUSALS = %w[declined unwanted].freeze
-          SUPPRESSION_DAYS = { 'asked' => 7, 'dismissed' => 30, 'corrected' => 30 }.freeze
           EVENTS = %w[withdrawn re_enabled declined unwanted asked dismissed corrected].freeze
-          private_constant :DAY, :GLOBAL, :REFUSALS, :SUPPRESSION_DAYS
+          private_constant :DAY, :GLOBAL, :REFUSALS
 
           module_function
 
@@ -25,11 +26,14 @@ module Legion
             return decision(reason: :withdrawn) if withdrawn?(history: history)
             return decision(reason: :invalid) unless valid_hypothesis?(row: hypothesis)
 
-            delay = cooldown(history: history, hypothesis: hypothesis, now: now)
+            policy = Legion::Extensions::Agentic::Social::Helpers::Policy.initiative
+            delay = cooldown(history: history, hypothesis: hypothesis, now: now, days: policy[:cooldown_days])
             return delay if delay
-            return decision(reason: :irrelevant) if hypothesis[:relevance] < 0.8
-            return decision(reason: :insufficient_evidence) if hypothesis[:evidence_count].zero? || hypothesis[:confidence] < 0.35
-            return decision(reason: :not_uncertain) unless uncertain?(row: hypothesis)
+            return decision(reason: :irrelevant) if hypothesis[:relevance] < policy[:min_relevance]
+            if hypothesis[:evidence_count] < policy[:min_evidence] || hypothesis[:confidence] < policy[:min_confidence]
+              return decision(reason: :insufficient_evidence)
+            end
+            return decision(reason: :not_uncertain) unless uncertain?(row: hypothesis, policy: policy)
 
             decision(reason: :confirm)
           end
@@ -72,18 +76,22 @@ module Legion
           end
 
           def valid_evidence?(row:, **)
-            return false unless row[:evidence_count].is_a?(Integer) && row[:evidence_count].between?(0, 6)
+            maximum = Legion::Extensions::Agentic::Social::HYPOTHESIS_EVIDENCE_CAPACITY
+            return false unless row[:evidence_count].is_a?(Integer) && row[:evidence_count].between?(0, maximum)
             return true unless row.key?(:evidence_ids)
 
             ids = row[:evidence_ids]
             ids.is_a?(Array) && ids.size == row[:evidence_count] && ids.uniq.size == ids.size && ids.all? { |item| digest?(value: item) }
           end
 
-          def uncertain?(row:, **)
-            return true if row[:reason].to_s == 'conflicting_values'
-            return true if row[:reason].to_s == 'needs_confirmation' && row[:source].to_s == 'inferred' && row[:evidence_count] == 1
+          def uncertain?(row:, policy:, **)
+            return true if policy[:confirm_conflicts] && row[:reason].to_s == 'conflicting_values'
 
-            row[:confidence] < 0.85
+            if policy[:confirm_single_inference] && row[:reason].to_s == 'needs_confirmation' && row[:source].to_s == 'inferred' && (row[:evidence_count] == 1)
+              return true
+            end
+
+            row[:confidence] < policy[:settled_confidence]
           end
 
           def withdrawn?(history:, **)
@@ -93,7 +101,7 @@ module Legion
             history.none? { |event| event[:event].to_s == 're_enabled' && event[:at] > withdrawn }
           end
 
-          def cooldown(history:, hypothesis:, now:, **)
+          def cooldown(history:, hypothesis:, now:, days:, **)
             delays = history.filter_map do |event|
               name = event[:event].to_s
               next if GLOBAL.include?(name)
@@ -101,11 +109,11 @@ module Legion
               related = event[:id] == hypothesis[:id] || event[:domain] == hypothesis[:domain]
               return decision(reason: :declined) if related && REFUSALS.include?(name)
 
-              seconds = related ? SUPPRESSION_DAYS.fetch(name) * DAY : DAY
+              seconds = days.fetch(related ? name.to_sym : :unrelated) * DAY
               deadline = (event[:at] + seconds).ceil
               next unless deadline > now
 
-              reason = seconds > DAY && name != 'asked' ? name.to_sym : :recent
+              reason = related && name != 'asked' ? name.to_sym : :recent
               decision(reason: reason, retry_at: deadline)
             end
             delays.max_by { |delay| [delay[:retry_at], delay[:reason].to_s] }

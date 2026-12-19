@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/agentic/social/calibration/helpers/constants'
+require 'legion/extensions/agentic/social/helpers/policy'
 
 module Legion
   module Extensions
@@ -38,13 +39,19 @@ module Legion
                 owner = owner.to_s.dup.freeze unless owner.nil?
                 return false unless valid_receipt?(id: id, applied: applied, owner: owner, legacy: legacy)
 
+                policy = Legion::Extensions::Agentic::Social::Helpers::Policy.calibration
                 now = Time.now.utc
-                @index.delete_if { |_key, receipt| receipt[:expires_at] <= now }
-                return false if @index.key?(id) || @index.length >= Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::MAX_ADVISORIES
+                @index.delete_if do |_key, receipt|
+                  receipt.delete(:applied) if receipt[:expires_at] <= now
+                  receipt[:forget_at] <= now
+                end
+                return false if @index.key?(id) || @index.length >= policy[:max_advisories]
 
-                expires_at = now + Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::ADVISORY_TTL
-                @index[id] = { types: types.freeze, applied: snapshot(applied), expires_at: expires_at,
-                               owner: owner, legacy: legacy }
+                # A shorter grading window must not reopen a consumed delivery
+                # for replay. Both deadlines are fixed when the receipt arrives.
+                retention = Legion::Extensions::Agentic::Social::REPLAY_WINDOW_SECONDS
+                @index[id] = { types: types.freeze, applied: snapshot(applied), owner: owner, legacy: legacy,
+                               expires_at: now + policy[:advisory_ttl_seconds], forget_at: now + retention }
                 true
               end
 
