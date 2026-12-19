@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
 module Legion
   module Extensions
     module Agentic
@@ -14,11 +15,14 @@ module Legion
                 Output structured reasoning, not opinions. Be concise.
               PROMPT
 
+              extend Legion::Logging::Helper
+
               module_function
 
               def available?
                 !!(defined?(Legion::LLM) && Legion::LLM.respond_to?(:started?) && Legion::LLM.started?)
-              rescue StandardError => _e
+              rescue StandardError => e
+                log.warn("[social] available? rescued: #{e.class}: #{e.message}")
                 false
               end
 
@@ -27,7 +31,7 @@ module Legion
                                                                 foundations: foundations))
                 parse_evaluate_action_response(response)
               rescue StandardError => e
-                Legion::Logging.warn "[moral_reasoning:llm] evaluate_action failed: #{e.message}"
+                log.warn "[moral_reasoning:llm] evaluate_action failed: #{e.message}"
                 nil
               end
 
@@ -36,7 +40,7 @@ module Legion
                                                                 options: options, framework: framework))
                 parse_resolve_dilemma_response(response)
               rescue StandardError => e
-                Legion::Logging.warn "[moral_reasoning:llm] resolve_dilemma failed: #{e.message}"
+                log.warn "[moral_reasoning:llm] resolve_dilemma failed: #{e.message}"
                 nil
               end
 
@@ -66,7 +70,8 @@ module Legion
                 !!(defined?(Legion::LLM::Pipeline::GaiaCaller) &&
                    Legion::LLM.respond_to?(:pipeline_enabled?) &&
                    Legion::LLM.pipeline_enabled?)
-              rescue StandardError => _e
+              rescue StandardError => e
+                log.warn("[social] pipeline_available? rescued: #{e.class}: #{e.message}")
                 false
               end
               private_class_method :pipeline_available?

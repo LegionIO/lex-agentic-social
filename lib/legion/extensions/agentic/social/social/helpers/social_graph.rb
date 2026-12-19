@@ -1,5 +1,10 @@
 # frozen_string_literal: true
 
+require 'time'
+require 'legion/json'
+require 'legion/logging'
+require 'legion/extensions/agentic/social/snapshot_subject'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +12,8 @@ module Legion
         module Social
           module Helpers
             class SocialGraph
+              include Legion::Logging::Helper
+
               attr_reader :groups, :reputation_scores, :reciprocity_ledger, :reputation_changes
 
               def initialize
@@ -30,15 +37,19 @@ module Legion
                 @reputation_changes = []
               end
 
-              def to_apollo_entries
-                @reputation_scores.map do |agent_id, scores|
-                  tags = build_apollo_tags(agent_id)
+              def to_apollo_entries(**)
+                @reputation_scores.filter_map do |agent_id, scores|
+                  attributes = Legion::Extensions::Agentic::Social::SnapshotSubject.attributes(
+                    identity: agent_id, prefix: %w[social_graph reputation]
+                  )
+                  next unless attributes
+
                   content = Legion::JSON.dump({
                                                 agent_id:   agent_id.to_s,
                                                 scores:     scores,
                                                 updated_at: Time.now.utc.iso8601
                                               })
-                  { content: content, tags: tags }
+                  attributes.merge(content: content)
                 end
               end
 
@@ -49,7 +60,7 @@ module Legion
                 result[:results].each { |entry| restore_from_entry(entry) }
                 true
               rescue StandardError => e
-                Legion::Logging.warn("[social_graph] from_apollo error: #{e.message}")
+                log.warn("[social_graph] from_apollo error: #{e.message}")
                 false
               end
 
@@ -208,19 +219,6 @@ module Legion
                 oldest.first([@groups.size - Constants::MAX_GROUPS, 0].max).each { |k| @groups.delete(k) }
               end
 
-              def build_apollo_tags(agent_id)
-                tags = ['social_graph', 'reputation', agent_id.to_s]
-                tags << 'partner' if defined?(Legion::Gaia::BondRegistry) && partner_agent?(agent_id)
-                tags
-              end
-
-              def partner_agent?(agent_id)
-                Legion::Gaia::BondRegistry.partner?(agent_id.to_s)
-              rescue StandardError => e
-                Legion::Logging.debug("[social_graph] BondRegistry check failed: #{e.message}")
-                false
-              end
-
               def restore_from_entry(entry)
                 data = Legion::JSON.parse(entry[:content])
                 agent_id = data['agent_id'] || data[:agent_id]
@@ -233,7 +231,7 @@ module Legion
                   @reputation_scores[agent_id][dim] = val.to_f if Constants::REPUTATION_DIMENSIONS.key?(dim)
                 end
               rescue StandardError => e
-                Legion::Logging.debug("[social_graph] restore entry failed: #{e.message}")
+                log.warn("[social_graph] restore entry failed: #{e.message}")
                 nil
               end
             end

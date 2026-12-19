@@ -25,31 +25,22 @@ module Legion
               WEIGHTS_TAGS = (TAG_PREFIX + ['weights']).freeze
               HISTORY_TAG_PREFIX = (TAG_PREFIX + ['history']).freeze
 
-              POSITIVE_PATTERNS = /\b(thanks|perfect|exactly|great|good|helpful|nice|yes)\b/i
-              NEGATIVE_PATTERNS = /\b(wrong|not what|stop|didn't ask|incorrect)\b/i
-
+              FEEDBACK_STRENGTH = 0.35
               SIGNAL_WEIGHTS = {
-                explicit_feedback: 0.35,
+                explicit_feedback: FEEDBACK_STRENGTH,
                 response_latency:  0.20,
                 message_length:    0.15,
                 direct_address:    0.15,
                 continuation:      0.15
               }.freeze
-
-              PROMOTABLE_TAGS = [
-                %w[bond attachment],
-                %w[bond communication_pattern],
-                %w[bond calibration weights],
-                %w[partner preference]
-              ].freeze
-
-              PROMOTION_MIN_CONFIDENCE = 0.6
-              PREFERENCE_EXTRACTION_INTERVAL = 604_800 # 7 days
+              MAX_ADVISORIES = 256
+              ADVISORY_TTL = 3600
+              PROMOTABLE_TAGS = [].freeze
 
               module_function
 
-              def advisory_type?(type)
-                ADVISORY_TYPES.include?(type.to_sym)
+              def advisory_type?(type:, **)
+                ADVISORY_TYPES.any? { |name| name == type || name.to_s == type }
               end
 
               def suppressed?(score)

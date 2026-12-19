@@ -82,14 +82,14 @@ module Legion
                 end
               end
 
-              def update_prediction_accuracy(outcome)
+              def update_prediction_accuracy(outcome:, **)
                 score = case outcome
                         when :correct           then 1.0
                         when :partially_correct then 0.5
                         when :incorrect         then 0.0
                         else return
                         end
-                alpha = Constants::PREDICTION_ALPHA
+                alpha = Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Constants::PREDICTION_ALPHA
                 @prediction_accuracy = (@prediction_accuracy * (1.0 - alpha)) + (score * alpha)
                 @interaction_count += 1
                 touch

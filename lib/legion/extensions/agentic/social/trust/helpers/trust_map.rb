@@ -1,5 +1,11 @@
 # frozen_string_literal: true
 
+require 'time'
+require 'legion/json'
+require 'legion/logging'
+require 'legion/extensions/agentic/social/snapshot_subject'
+require 'legion/extensions/agentic/social/trust/helpers/trust_model'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,10 +13,12 @@ module Legion
         module Trust
           module Helpers
             class TrustMap
+              include Legion::Logging::Helper
+
               attr_reader :entries
 
-              def initialize
-                @entries = {} # key: "partner_identity|agent_id:domain"
+              def initialize(**)
+                @entries = {}
                 @dirty = false
               end
 
@@ -23,92 +31,113 @@ module Legion
                 self
               end
 
-              def get(agent_id, domain: :general, partner_identity: nil)
+              def entry(agent_id:, domain: :general, partner_identity: nil, **)
                 @entries[key(agent_id, domain, partner_identity)]
               end
 
-              def get_or_create(agent_id, domain: :general, partner_identity: nil)
-                @entries[key(agent_id, domain, partner_identity)] ||= TrustModel.new_trust_entry(agent_id: agent_id, domain: domain).tap do |entry|
-                  entry[:partner_identity] = partner_identity.to_s if partner_identity
-                end
+              def ensure_entry(agent_id:, domain: :general, partner_identity: nil, **)
+                index = key(agent_id, domain, partner_identity)
+                @entries[index] ||= Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel.new_trust_entry(
+                  agent_id: agent_id, domain: domain
+                ).tap { |record| record[:partner_identity] = index.first if index.first }
               end
 
-              def record_interaction(agent_id, positive:, domain: :general, partner_identity: nil)
-                entry = get_or_create(agent_id, domain: domain, partner_identity: partner_identity)
+              def record_interaction(agent_id:, positive:, domain: :general, partner_identity: nil, **)
+                entry = ensure_entry(agent_id: agent_id, domain: domain, partner_identity: partner_identity)
                 entry[:interaction_count] += 1
                 entry[:last_interaction] = Time.now.utc
 
+                dimensions = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_DIMENSIONS
                 if positive
                   entry[:positive_count] += 1
-                  TrustModel::TRUST_DIMENSIONS.each do |dim|
-                    entry[:dimensions][dim] = TrustModel.clamp(entry[:dimensions][dim] + TrustModel::TRUST_REINFORCEMENT)
+                  reward = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_REINFORCEMENT
+                  dimensions.each do |dim|
+                    entry[:dimensions][dim] = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel.clamp(value: entry[:dimensions][dim] + reward)
                   end
                 else
                   entry[:negative_count] += 1
-                  TrustModel::TRUST_DIMENSIONS.each do |dim|
-                    entry[:dimensions][dim] = TrustModel.clamp(entry[:dimensions][dim] - TrustModel::TRUST_PENALTY)
+                  penalty = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_PENALTY
+                  dimensions.each do |dim|
+                    entry[:dimensions][dim] = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel.clamp(value: entry[:dimensions][dim] - penalty)
                   end
                 end
 
-                entry[:composite] = TrustModel.composite_score(entry[:dimensions])
+                entry[:composite] = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel.composite_score(dimensions: entry[:dimensions])
                 @dirty = true
                 entry
               end
 
-              def erase_partner!(identity:)
-                prefix = "#{identity}|"
-                removed = @entries.keys.select { |k| k.start_with?(prefix) }
+              def erase_partner!(identity:, **)
+                return 0 if identity.to_s.strip.empty?
+
+                removed = @entries.keys.select { |owner, _agent, _domain| owner == identity.to_s }
                 removed.each { |k| @entries.delete(k) }
                 @dirty = true if removed.any?
                 removed.size
               end
 
-              def reinforce_dimension(agent_id, dimension:, domain: :general, amount: TrustModel::TRUST_REINFORCEMENT, partner_identity: nil)
-                entry = get_or_create(agent_id, domain: domain, partner_identity: partner_identity)
-                return unless TrustModel::TRUST_DIMENSIONS.include?(dimension)
+              def reinforce_dimension(agent_id:, dimension:, domain: :general, partner_identity: nil,
+                                      amount: Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_REINFORCEMENT, **)
+                entry = ensure_entry(agent_id: agent_id, domain: domain, partner_identity: partner_identity)
+                return unless Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_DIMENSIONS.include?(dimension)
 
-                entry[:dimensions][dimension] = TrustModel.clamp(entry[:dimensions][dimension] + amount)
-                entry[:composite] = TrustModel.composite_score(entry[:dimensions])
+                current = entry[:dimensions][dimension]
+                entry[:dimensions][dimension] = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel.clamp(value: current + amount)
+                entry[:composite] = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel.composite_score(dimensions: entry[:dimensions])
                 @dirty = true
               end
 
-              def decay_all
+              def decay_all(**)
                 decayed = 0
                 @entries.each_value do |entry|
-                  TrustModel::TRUST_DIMENSIONS.each do |dim|
+                  rate = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_DECAY_RATE
+                  Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_DIMENSIONS.each do |dim|
                     old = entry[:dimensions][dim]
-                    entry[:dimensions][dim] = TrustModel.clamp(old - TrustModel::TRUST_DECAY_RATE)
+                    entry[:dimensions][dim] = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel.clamp(value: old - rate)
                   end
-                  entry[:composite] = TrustModel.composite_score(entry[:dimensions])
+                  entry[:composite] = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel.composite_score(dimensions: entry[:dimensions])
                   decayed += 1
                 end
                 @dirty = true if decayed.positive?
                 decayed
               end
 
-              def trusted_agents(domain: :general, min_trust: TrustModel::TRUST_CONSIDER_THRESHOLD, partner_identity: nil)
-                identity = partner_identity&.to_s
-                selected = @entries.values.select do |entry|
-                  entry[:domain] == domain && entry[:composite] >= min_trust && entry[:partner_identity] == identity
+              def trusted_agents(domain: :general, partner_identity: nil,
+                                 min_trust: Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_CONSIDER_THRESHOLD, **)
+                selected = @entries.filter_map do |(owner, _agent, _domain), entry|
+                  next unless owner == partner_identity&.to_s
+
+                  entry if entry[:domain] == domain && entry[:composite] >= min_trust
                 end
-                selected.sort_by! { |entry| -entry[:composite] }
+                selected.sort_by { |entry| -entry[:composite] }
               end
 
-              def delegatable_agents(domain: :general, partner_identity: nil)
-                trusted_agents(domain: domain, min_trust: TrustModel::TRUST_DELEGATE_THRESHOLD, partner_identity: partner_identity)
+              def delegatable_agents(domain: :general, partner_identity: nil, **)
+                threshold = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_DELEGATE_THRESHOLD
+                trusted_agents(domain: domain, min_trust: threshold, partner_identity: partner_identity)
               end
 
               def count
                 @entries.size
               end
 
-              def to_apollo_entries
-                @entries.map do |_key, entry|
-                  tags = build_apollo_tags(entry[:agent_id], entry[:domain])
-                  tags << "partner:#{entry[:partner_identity]}" if entry[:partner_identity]
+              # The default view is deployment-wide. A caller must explicitly
+              # request one partner before private rows can cross this boundary.
+              def to_apollo_entries(partner_identity: nil, **)
+                tags = trust_tags(partner_identity: partner_identity)
+                return [] unless tags
+
+                @entries.filter_map do |(owner, _agent, _domain), entry|
+                  next unless owner == partner_identity&.to_s
+
+                  attributes = Legion::Extensions::Agentic::Social::SnapshotSubject.attributes(
+                    identity: entry[:agent_id], prefix: tags, suffix: [entry[:domain].to_s], private_data: !owner.nil?
+                  )
+                  next unless attributes
+
                   content = Legion::JSON.dump({
                                                 agent_id:          entry[:agent_id].to_s,
-                                                partner_identity:  entry[:partner_identity],
+                                                trust_scope:       owner && tags.last,
                                                 domain:            entry[:domain].to_s,
                                                 dimensions:        entry[:dimensions],
                                                 composite:         entry[:composite],
@@ -118,75 +147,130 @@ module Legion
                                                 last_interaction:  entry[:last_interaction]&.iso8601,
                                                 created_at:        entry[:created_at]&.iso8601
                                               })
-                  { content: content, tags: tags }
+                  attributes.merge(content: content)
                 end
               end
 
-              def from_apollo(store:)
-                result = store.query(text: 'trust trust_entry', tags: %w[trust trust_entry])
+              def from_apollo(store:, partner_identity: nil, **)
+                tags = trust_tags(partner_identity: partner_identity)
+                return false unless tags
+
+                result = store.query(text: 'trust trust_entry', tags: tags)
                 return false unless result[:success] && result[:results]&.any?
 
-                result[:results].each { |entry| restore_from_entry(entry) }
-                true
-              rescue StandardError => e
-                Legion::Logging.warn("[trust_map] from_apollo error: #{e.message}")
+                # Restore every peer and domain even after the first accepted row.
+                restored = false
+                owner = partner_identity&.to_s
+                result[:results].each { |entry| restored = true if restore_from_entry(entry: entry, owner: owner, tags: tags) }
+                restored
+              rescue IOError, SystemCallError => e
+                error = IOError.new('Trust snapshot unavailable')
+                frames = e.backtrace_locations || caller_locations(0, 8)
+                error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
+                handle_exception(error, level: :warn, operation: :restore_trust, source_class: e.class.name)
                 false
               end
 
               private
 
               def key(agent_id, domain, partner_identity = nil)
-                base = "#{agent_id}:#{domain}"
-                partner_identity ? "#{partner_identity}|#{base}" : base
+                owner = partner_identity.to_s.dup.freeze unless partner_identity.nil?
+                [owner, agent_id.to_s.dup.freeze, domain.to_s.dup.freeze].freeze
               end
 
-              def build_apollo_tags(agent_id, domain)
-                tags = ['trust', 'trust_entry', agent_id.to_s, domain.to_s]
-                tags << 'partner' if defined?(Legion::Gaia::BondRegistry) && partner_agent?(agent_id)
-                tags
+              def trust_tags(partner_identity:)
+                prefix = %w[trust trust_entry]
+                return prefix if partner_identity.nil?
+                return if partner_identity.to_s.strip.empty?
+
+                # Classify the owner as well as the peer. A blocked or unknown
+                # subject cannot be serialized or restored through this view.
+                attributes = Legion::Extensions::Agentic::Social::SnapshotSubject.attributes(
+                  identity: partner_identity, prefix: prefix, private_data: true
+                )
+                return unless attributes
+
+                subject = attributes[:tags].find { |tag| tag.start_with?('subject:') }
+                prefix + [subject.sub(/\Asubject:/, 'owner:')] if subject
               end
 
-              def partner_agent?(agent_id)
-                Legion::Gaia::BondRegistry.partner?(agent_id.to_s)
-              rescue StandardError => e
-                Legion::Logging.debug("[trust_map] BondRegistry check failed: #{e.message}")
-                false
+              def scoped_entry?(entry:, data:, tags:)
+                return false unless entry[:source_channel] == 'gaia' && entry[:access_scope] == 'private'
+                return false unless data[:trust_scope] == tags.last
+
+                expected = Legion::Extensions::Agentic::Social::SnapshotSubject.attributes(
+                  identity: data[:agent_id], prefix: tags, suffix: [data[:domain].to_s], private_data: true
+                )
+                actual = entry[:tags].is_a?(String) ? Legion::JSON.load(entry[:tags]) : entry[:tags]
+                expected && actual.is_a?(Array) && actual.all?(String) && actual.sort == expected[:tags].sort
               end
 
-              def restore_from_entry(entry)
-                data = Legion::JSON.parse(entry[:content])
-                agent_id = flex(data, 'agent_id')
-                return unless agent_id
+              def deployment_entry?(entry)
+                return false if entry[:source_channel].to_s.strip.casecmp?('gaia') || entry[:access_scope].to_s.strip.casecmp?('private')
 
-                domain_val = (flex(data, 'domain') || 'general').to_sym
-                dims = restore_dimensions(flex(data, 'dimensions') || {})
+                tags = entry[:tags].is_a?(String) ? Legion::JSON.load(entry[:tags]) : entry[:tags]
+                return false unless tags.is_a?(Array) && (%w[trust trust_entry] - tags).empty?
 
-                partner_identity = flex(data, 'partner_identity')
-                @entries[key(agent_id, domain_val, partner_identity)] = {
+                tags.none? do |tag|
+                  name = tag.to_s.strip.downcase
+                  name == 'partner' || name.start_with?('partner:', 'owner:', 'i:', 'a:', 'cal:', 'subject:')
+                end
+              end
+
+              def valid_snapshot?(data:)
+                return false unless data.is_a?(Hash) && data.values_at(:partner_identity, :identity, :identity_key, :agent_tag).compact.empty?
+                return false unless data[:agent_id].is_a?(String) && !data[:agent_id].strip.empty?
+
+                domain = data.fetch(:domain, 'general')
+                dimensions = data.fetch(:dimensions, {})
+                return false unless domain.is_a?(String) && !domain.empty? && dimensions.is_a?(Hash)
+
+                valid_trust_values?(dimensions: dimensions, data: data)
+              end
+
+              def restore_from_entry(entry:, owner:, tags:)
+                return unless entry.is_a?(Hash) && entry[:content].is_a?(String)
+                return unless owner || deployment_entry?(entry)
+
+                data = Legion::JSON.load(entry[:content])
+                return unless valid_snapshot?(data: data)
+                return if owner.nil? && data[:trust_scope]
+                return if owner && !scoped_entry?(entry: entry, data: data, tags: tags)
+
+                agent_id = data[:agent_id]
+                domain = data.fetch(:domain, 'general')
+                dimensions = data.fetch(:dimensions, {})
+                neutral = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::NEUTRAL_TRUST
+                restored = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_DIMENSIONS.to_h do |dimension|
+                  [dimension, dimensions.fetch(dimension, neutral).to_f]
+                end
+                @entries[key(agent_id, domain, owner)] = {
                   agent_id:          agent_id,
-                  partner_identity:  partner_identity&.to_s,
-                  domain:            domain_val,
-                  dimensions:        dims,
-                  composite:         (flex(data, 'composite') || TrustModel::NEUTRAL_TRUST).to_f,
-                  interaction_count: (flex(data, 'interaction_count') || 0).to_i,
-                  positive_count:    (flex(data, 'positive_count') || 0).to_i,
-                  negative_count:    (flex(data, 'negative_count') || 0).to_i,
-                  last_interaction:  parse_time(flex(data, 'last_interaction')),
-                  created_at:        parse_time(flex(data, 'created_at')) || Time.now.utc
+                  partner_identity:  owner,
+                  domain:            domain.to_sym,
+                  dimensions:        restored,
+                  composite:         data.fetch(:composite, neutral).to_f,
+                  interaction_count: data.fetch(:interaction_count, 0),
+                  positive_count:    data.fetch(:positive_count, 0),
+                  negative_count:    data.fetch(:negative_count, 0),
+                  last_interaction:  parse_time(data[:last_interaction]),
+                  created_at:        parse_time(data[:created_at]) || Time.now.utc
                 }
-              rescue StandardError => e
-                Legion::Logging.debug("[trust_map] restore entry failed: #{e.message}")
+              rescue Legion::JSON::ParseError => e
+                error = e.class.new('Malformed trust snapshot')
+                frames = e.backtrace_locations || caller_locations(0, 8)
+                error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
+                handle_exception(error, level: :warn, operation: :restore_trust_entry)
                 nil
               end
 
-              def flex(hash, string_key)
-                hash[string_key] || hash[string_key.to_sym]
-              end
+              def valid_trust_values?(dimensions:, data:)
+                scores = dimensions.values
+                scores << data[:composite] if data.key?(:composite)
+                return false unless scores.all? { |value| value.is_a?(Numeric) && value.finite? && value.between?(0, 1) }
 
-              def restore_dimensions(dims)
-                TrustModel::TRUST_DIMENSIONS.to_h do |dim|
-                  [dim, (flex(dims, dim.to_s) || TrustModel::NEUTRAL_TRUST).to_f]
-                end
+                counts = data.slice(:interaction_count, :positive_count, :negative_count)
+                counts.values.all? { |value| value.is_a?(Integer) && !value.negative? }
               end
 
               def parse_time(value)
@@ -195,7 +279,10 @@ module Legion
 
                 Time.parse(value.to_s)
               rescue ArgumentError => e
-                Legion::Logging.debug("[trust_map] parse_time failed: #{e.message}")
+                error = e.class.new('Malformed trust timestamp')
+                frames = e.backtrace_locations || caller_locations(0, 8)
+                error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
+                handle_exception(error, level: :warn, operation: :restore_trust_timestamp)
                 nil
               end
             end

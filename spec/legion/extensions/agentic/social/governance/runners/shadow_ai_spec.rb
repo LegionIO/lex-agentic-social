@@ -52,9 +52,10 @@ RSpec.describe Legion::Extensions::Agentic::Social::Governance::Runners::ShadowA
     end
 
     it 'logs a debug message when DigitalWorker model is not loaded' do
-      allow(Legion::Logging).to receive(:debug)
+      logger = double('log').as_null_object
+      allow(host).to receive(:log).and_return(logger)
       host.check_airb_compliance
-      expect(Legion::Logging).to have_received(:debug)
+      expect(logger).to have_received(:debug)
         .with(a_string_including('AIRB compliance check unavailable'))
     end
   end

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +9,8 @@ module Legion
         module Governance
           module Runners
             module ShadowAi # rubocop:disable Legion/Extension/RunnerIncludeHelpers
+              include Legion::Logging::Helper
+
               def scan_unregistered_extensions(**)
                 installed = Bundler.load.specs.select { |s| s.name.start_with?('lex-') }.map(&:name)
                 registered = registered_extension_names
@@ -14,7 +18,7 @@ module Legion
                 unregistered = installed - registered
                 { installed: installed.size, registered: registered.size, unregistered: unregistered }
               rescue StandardError => e
-                Legion::Logging.warn("[governance:shadow_ai] extension scan failed: #{e.message}")
+                log.warn("[governance:shadow_ai] extension scan failed: #{e.message}")
                 { installed: 0, registered: 0, unregistered: [], scan_failed: true, error: e.message }
               end
 
@@ -27,7 +31,7 @@ module Legion
 
               def check_airb_compliance(**)
                 unless defined?(Legion::Data::Model::DigitalWorker)
-                  Legion::Logging.debug('[governance:shadow_ai] AIRB compliance check unavailable — DigitalWorker model not loaded')
+                  log.debug('[governance:shadow_ai] AIRB compliance check unavailable — DigitalWorker model not loaded')
                   return { checked: 0, source: :unavailable, reason: 'DigitalWorker model not loaded' }
                 end
 
@@ -64,7 +68,8 @@ module Legion
                 return [] unless conn&.table_exists?(:extension_registry)
 
                 conn[:extension_registry].select_map(:gem_name)
-              rescue StandardError => _e
+              rescue StandardError => e
+                log.warn("[social] registered_extension_names rescued: #{e.class}: #{e.message}")
                 []
               end
 
@@ -76,7 +81,8 @@ module Legion
                 return false unless providers.is_a?(Hash)
 
                 providers.dig(provider, :enabled) == true
-              rescue StandardError => _e
+              rescue StandardError => e
+                log.warn("[social] provider_enabled? rescued: #{e.class}: #{e.message}")
                 false
               end
 

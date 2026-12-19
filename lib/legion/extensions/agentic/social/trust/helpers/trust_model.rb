@@ -20,7 +20,7 @@ module Legion
 
               module_function
 
-              def new_trust_entry(agent_id:, domain: :general)
+              def new_trust_entry(agent_id:, domain: :general, **)
                 {
                   agent_id:          agent_id,
                   domain:            domain,
@@ -34,13 +34,13 @@ module Legion
                 }
               end
 
-              def composite_score(dimensions)
+              def composite_score(dimensions:, **)
                 return 0.0 if dimensions.empty?
 
                 dimensions.values.sum / dimensions.size
               end
 
-              def clamp(value, min = 0.0, max = 1.0)
+              def clamp(value:, min: 0.0, max: 1.0, **)
                 value.clamp(min, max)
               end
             end

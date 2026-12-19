@@ -1,5 +1,15 @@
 # frozen_string_literal: true
 
+require 'time'
+require 'timeout'
+require 'sequel'
+require 'legion/json'
+require 'legion/logging'
+require 'legion/extensions/agentic/social/snapshot_subject'
+require 'legion/extensions/agentic/social/attachment/helpers/constants'
+require 'legion/extensions/agentic/social/attachment/helpers/attachment_model'
+require 'legion/extensions/agentic/social/attachment/helpers/attachment_store'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +17,7 @@ module Legion
         module Attachment
           module Runners
             module Attachment
+              include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
@@ -25,32 +36,29 @@ module Legion
                 { agents_updated: agents.size, models: agents.map { |id| attachment_store.get(id)&.to_h } }
               end
 
-              def reflect_on_bonds(**)
+              def reflect_on_bonds(identity: nil, agent_id: nil, **)
                 store = apollo_local_store
                 return { success: false, error: :no_store } unless store
 
-                partner_id    = resolve_partner_id
-                model         = attachment_store.get(partner_id) if partner_id
-                comm_patterns = read_communication_patterns(store, partner_id)
-                arc_state     = read_relationship_arc(store, partner_id)
-                health        = compute_relationship_health(model, comm_patterns, arc_state)
+                scope = reflection_scope(identity: identity, agent_id: agent_id)
+                return { success: false, status: :unavailable, reason: :unverified_partner } unless scope
 
-                {
-                  bonds_reflected: attachment_store.all_models.size,
-                  partner_bond:    if model
-                                     {
-                                       stage:                   model.bond_stage,
-                                       strength:                model.attachment_strength,
-                                       style:                   model.attachment_style,
-                                       health:                  health,
-                                       milestones_today:        arc_state[:milestones_today] || [],
-                                       narrative:               build_narrative(model, health, arc_state),
-                                       absence_exceeds_pattern: absence_exceeds_pattern?(partner_id)
-                                     }
-                                   end
-                }
-              rescue StandardError => e
-                { success: false, error: e.message }
+                model = attachment_store.get(scope[:identity])
+                return { bonds_reflected: 0, partner_bond: nil } unless model
+
+                patterns = bond_snapshot(store: store, scope: scope, kind: 'communication_pattern')
+                arc = bond_snapshot(store: store, scope: scope, kind: 'relationship_arc')
+                if scope[:agent_tag] && ((patterns.empty? && arc.empty?) || scope != reflection_scope(identity: identity, agent_id: agent_id))
+                  return { success: false, status: :unavailable, reason: :unverified_snapshot }
+                end
+
+                { bonds_reflected: 1, partner_bond: bond_reflection(model: model, patterns: patterns, arc: arc) }
+              rescue Legion::JSON::ParseError, IOError, SystemCallError, Timeout::Error, Sequel::Error => e
+                failure = IOError.new('Bond reflection unavailable')
+                frame = caller_locations(0, 1).first
+                failure.set_backtrace(["#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'"])
+                handle_exception(failure, level: :warn, operation: :reflect_on_bonds, source_class: e.class.name)
+                { success: false, status: :unavailable, reason: :reflection_unavailable, error: :reflection_unavailable }
               end
 
               def attachment_stats(**)
@@ -65,7 +73,7 @@ module Legion
               private
 
               def attachment_store
-                @attachment_store ||= Helpers::AttachmentStore.new
+                @attachment_store ||= Legion::Extensions::Agentic::Social::Attachment::Helpers::AttachmentStore.new
               end
 
               def collect_agent_ids(tick_results, human_observations)
@@ -141,33 +149,79 @@ module Legion
               end
 
               def apollo_local_store
-                return nil unless defined?(Legion::Apollo::Local) && Legion::Apollo::Local.started?
+                # Apollo is optional. Loading only legion/apollo/local/reference
+                # defines Local without loading the knowledge store.
+                return unless defined?(Legion::Apollo::Local.started?) && Legion::Apollo::Local.started?
+                return if defined?(Legion::Gaia) && !defined?(Legion::Apollo::Local.gaia_entries)
 
                 Legion::Apollo::Local
               end
 
-              def read_communication_patterns(store, partner_id)
-                return {} unless partner_id
+              def reflection_scope(identity:, agent_id:)
+                # Only a standalone client may choose the strongest local model.
+                hosted = defined?(Legion::Gaia)
+                identity = resolve_partner_id if !hosted && identity.nil?
+                return unless identity.is_a?(String) && identity.valid_encoding? && !identity.strip.empty?
 
-                result = store.query(text: 'communication_pattern',
-                                     tags: ['bond', 'communication_pattern', partner_id])
-                return {} unless result[:success] && result[:results]&.any?
+                attributes = Legion::Extensions::Agentic::Social::SnapshotSubject.attributes(
+                  identity: identity, prefix: [], private_data: true
+                )
+                return unless attributes
+                return { identity: identity, tags: attributes[:tags] } unless hosted
+                return unless attributes[:tags].include?('partner')
 
-                deserialize(result[:results].first[:content]) || {}
-              rescue StandardError => _e
+                hosted_scope(identity: identity, agent_id: agent_id, tags: attributes[:tags])
+              end
+
+              def hosted_scope(identity:, agent_id:, tags:)
+                # GAIA is optional. Remove this capability gate once 0.12.0
+                # is the minimum host. Never fall back to a public query.
+                return unless defined?(Legion::Gaia.agent_id) && defined?(Legion::Gaia::BondRegistry.blocked?)
+                return unless defined?(Legion::Gaia::TrackerPersistence.entries_for)
+                return unless defined?(Legion::Gaia::TrackerPersistence.identity_tag) && defined?(Legion::Gaia::TrackerPersistence.agent_tag)
+                return if agent_id && agent_id.to_s != Legion::Gaia.agent_id.to_s
+
+                agent = Legion::Gaia::TrackerPersistence.agent_tag
+                owner = Legion::Gaia::TrackerPersistence.identity_tag(identity: identity)
+                return unless agent && owner
+
+                { identity: identity, tags: tags + [agent, owner], agent_tag: agent, identity_key: owner }
+              end
+
+              def bond_snapshot(store:, scope:, kind:)
+                tags = ['bond', kind, *scope[:tags]]
+                rows = if scope[:agent_tag]
+                         Legion::Gaia::TrackerPersistence.entries_for(store: store, tags: tags)
+                       else
+                         result = store.query(text: kind, tags: tags)
+                         result[:results] if result.is_a?(Hash) && result[:success] == true
+                       end
+                return {} unless rows.is_a?(Array)
+
+                rows.each do |row|
+                  next unless row.is_a?(Hash) && row[:content].is_a?(String)
+
+                  data = Legion::JSON.load(row[:content])
+                  next unless data.is_a?(Hash) && data[:agent_id] == scope[:identity]
+                  next if scope[:agent_tag] && data[:identity] != scope[:identity]
+                  next unless data[:agent_tag] == scope[:agent_tag] && data[:identity_key] == scope[:identity_key]
+
+                  return data
+                end
                 {}
               end
 
-              def read_relationship_arc(store, partner_id)
-                return {} unless partner_id
-
-                result = store.query(text: 'relationship_arc',
-                                     tags: ['bond', 'relationship_arc', partner_id])
-                return {} unless result[:success] && result[:results]&.any?
-
-                deserialize(result[:results].first[:content]) || {}
-              rescue StandardError => _e
-                {}
+              def bond_reflection(model:, patterns:, arc:)
+                health = compute_relationship_health(model, patterns, arc)
+                {
+                  stage:                   model.bond_stage,
+                  strength:                model.attachment_strength,
+                  style:                   model.attachment_style,
+                  health:                  health,
+                  milestones_today:        arc[:milestones_today] || [],
+                  narrative:               build_narrative(model, health, arc),
+                  absence_exceeds_pattern: absence_exceeds_pattern?(pattern: patterns)
+                }
               end
 
               def compute_relationship_health(model, comm_patterns, arc_state)
@@ -193,60 +247,21 @@ module Legion
                 "#{parts.join(', ')}."
               end
 
-              def absence_exceeds_pattern?(agent_id)
-                return false unless agent_id
+              # Use the same subject-checked observation as the health score.
+              # A freshly constructed memory runner has no interaction history.
+              def absence_exceeds_pattern?(pattern:)
+                gap = pattern[:average_gap_seconds] || pattern[:avg_gap]
+                return false unless gap.is_a?(Numeric) && gap.finite? && gap.positive?
 
-                if defined?(Legion::Extensions::Agentic::Memory::CommunicationPattern::Runners::CommunicationPattern)
-                  begin
-                    runner = Object.new
-                    runner.extend(Legion::Extensions::Agentic::Memory::CommunicationPattern::Runners::CommunicationPattern)
-                    stats = runner.partner_stats(agent_id: agent_id)
-                    return false unless stats.is_a?(Hash)
+                last = pattern[:last_interaction_at]
+                return false unless last.is_a?(String) && last.ascii_only? && last.bytesize.between?(1, 64)
 
-                    avg_gap = stats[:average_gap_seconds] || stats[:avg_gap]
-                    return false unless avg_gap&.positive?
-
-                    last_interaction = stats[:last_interaction_at]
-                    return false unless last_interaction
-
-                    current_gap = Time.now - Time.parse(last_interaction.to_s)
-                    return current_gap > (avg_gap * 2.0)
-                  rescue StandardError => _e
-                    return false
-                  end
+                observed_at = begin
+                  Time.parse(last)
+                rescue ArgumentError => e
+                  raise IOError, 'Invalid interaction timestamp', e.backtrace, cause: nil
                 end
-
-                absence_exceeds_pattern_from_observations?(agent_id)
-              end
-
-              def absence_exceeds_pattern_from_observations?(agent_id)
-                store = apollo_local_store
-                return false unless store
-
-                result = store.query(text: 'communication_pattern',
-                                     tags: ['bond', 'communication_pattern', agent_id.to_s])
-                return false unless result[:success] && result[:results]&.any?
-
-                data = deserialize(result[:results].first[:content])
-                return false unless data.is_a?(Hash)
-
-                avg_gap = (data[:average_gap_seconds] || data[:avg_gap])&.to_f
-                return false unless avg_gap&.positive?
-
-                last_str = data[:last_interaction_at]
-                return false unless last_str
-
-                current_gap = Time.now - Time.parse(last_str.to_s)
-                current_gap > (avg_gap * 2.0)
-              rescue StandardError => _e
-                false
-              end
-
-              def deserialize(content)
-                parsed = defined?(Legion::JSON) ? Legion::JSON.parse(content) : ::JSON.parse(content, symbolize_names: true)
-                parsed.is_a?(Hash) ? parsed.transform_keys(&:to_sym) : {}
-              rescue StandardError => _e
-                {}
+                (Time.now - observed_at) > gap * 2.0
               end
             end
           end

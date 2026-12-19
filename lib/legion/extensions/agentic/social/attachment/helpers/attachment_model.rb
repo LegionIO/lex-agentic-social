@@ -73,7 +73,7 @@ module Legion
                   separation_tolerance: @separation_tolerance, interaction_count: @interaction_count }
               end
 
-              def self.from_h(hash)
+              def self.from_h(hash:, **)
                 model = new(agent_id: hash[:agent_id])
                 model.instance_variable_set(:@attachment_strength, hash[:attachment_strength].to_f)
                 model.instance_variable_set(:@attachment_style, hash[:attachment_style]&.to_sym || :secure)

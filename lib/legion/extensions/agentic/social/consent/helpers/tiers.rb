@@ -24,7 +24,7 @@ module Legion
 
               module_function
 
-              def valid_tier?(tier)
+              def valid_tier?(tier:, **)
                 TIERS.include?(tier)
               end
 
@@ -32,14 +32,14 @@ module Legion
                 TIER_ORDER.fetch(tier_a, 99) < TIER_ORDER.fetch(tier_b, 99)
               end
 
-              def promote(current_tier)
+              def promote(current_tier:, **)
                 idx = TIER_ORDER.fetch(current_tier, 2)
                 return current_tier if idx.zero?
 
                 TIER_ORDER.key(idx - 1) || current_tier
               end
 
-              def demote(current_tier)
+              def demote(current_tier:, **)
                 idx = TIER_ORDER.fetch(current_tier, 2)
                 return current_tier if idx >= 3
 

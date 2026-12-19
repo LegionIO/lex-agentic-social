@@ -105,7 +105,9 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Helpers::LlmEnhanc
       before { allow(fake_chat).to receive(:ask).and_raise(StandardError, 'LLM unavailable') }
 
       it 'returns nil and logs a warning' do
-        expect(Legion::Logging).to receive(:warn).with(/suggest_resolution failed/)
+        logger = double('log')
+        allow(described_class).to receive(:log).and_return(logger)
+        expect(logger).to receive(:warn).with(/suggest_resolution failed/)
         result = described_class.suggest_resolution(
           description: 'test', severity: :low, exchanges: []
         )
@@ -225,7 +227,9 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Helpers::LlmEnhanc
       before { allow(fake_chat).to receive(:ask).and_raise(StandardError, 'connection refused') }
 
       it 'returns nil and logs a warning' do
-        expect(Legion::Logging).to receive(:warn).with(/analyze_stale_conflict failed/)
+        logger = double('log')
+        allow(described_class).to receive(:log).and_return(logger)
+        expect(logger).to receive(:warn).with(/analyze_stale_conflict failed/)
         result = described_class.analyze_stale_conflict(
           description: 'test', severity: :medium, age_hours: 30.0, exchange_count: 3
         )

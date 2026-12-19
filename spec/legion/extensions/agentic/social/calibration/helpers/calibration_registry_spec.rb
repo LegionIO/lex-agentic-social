@@ -7,6 +7,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Calibration::Helpers::Calibr
 
   let(:identity_x) { 'user:alice' }
   let(:identity_y) { 'user:bob' }
+  let(:receipt) { { delivery_status: :returned, adjustment_ids: ['tone'] } }
 
   describe '#for(identity:)' do
     it 'returns a CalibrationStore instance' do
@@ -29,8 +30,9 @@ RSpec.describe Legion::Extensions::Agentic::Social::Calibration::Helpers::Calibr
 
     it 'X reads never see Y data — weights are independent' do
       store_x = registry.for(identity: identity_x)
-      store_x.record_advisory(advisory_id: 'ax', advisory_types: [:tone_adjustment])
-      store_x.evaluate_reaction(observation: { content: 'thanks, perfect!', direct_address: true, content_length: 20 })
+      store_x.record_advisory(advisory_id: 'ax', advisory_types: [:tone_adjustment], applied: receipt)
+      store_x.evaluate_reaction(observation: { identity: identity_x, advisory_id: 'ax', content: 'thanks, perfect!' })
+      expect(store_x.weights['tone_adjustment']).to be > 0.5
 
       store_y = registry.for(identity: identity_y)
       expect(store_y.weights['tone_adjustment']).to eq(0.5)
@@ -38,23 +40,39 @@ RSpec.describe Legion::Extensions::Agentic::Social::Calibration::Helpers::Calibr
 
     it 'Y negative reaction never moves X calibration weights (contamination guard)' do
       store_x = registry.for(identity: identity_x)
-      store_x.record_advisory(advisory_id: 'ax', advisory_types: [:tone_adjustment])
+      store_x.record_advisory(advisory_id: 'ax', advisory_types: [:tone_adjustment], applied: receipt)
 
       store_y = registry.for(identity: identity_y)
-      store_y.record_advisory(advisory_id: 'ay', advisory_types: [:tone_adjustment])
-      store_y.evaluate_reaction(observation: { content: 'no, wrong', content_length: 5 })
+      store_y.record_advisory(advisory_id: 'ay', advisory_types: [:tone_adjustment], applied: receipt)
+      store_y.evaluate_reaction(observation: { identity: identity_y, advisory_id: 'ay', content: 'no, wrong' })
+      expect(store_y.weights['tone_adjustment']).to be < 0.5
+      expect(store_x.weights['tone_adjustment']).to eq(0.5)
 
       # X advisory meta should still be present (Y's reaction didn't consume X's advisory)
-      result = store_x.evaluate_reaction(observation: { content: 'hello' })
+      result = store_x.evaluate_reaction(observation: { identity: identity_x, advisory_id: 'ax', content: 'thanks' })
       expect(result).not_to be_nil
+    end
+
+    it 'isolates scoped weights, tags and erasure across two agents for the same person' do
+      left = registry.for(agent_id: 'left', identity: identity_x)
+      right = registry.for(agent_id: 'right', identity: identity_x)
+      left.record_advisory(advisory_id: 'a', advisory_types: [:tone_adjustment], applied: receipt)
+      left.evaluate_reaction(observation: { agent_id: 'left', identity: identity_x, advisory_id: 'a', content: 'perfect' })
+      expect(left.weights['tone_adjustment']).to be > right.weights['tone_adjustment']
+      expect(left.to_apollo_entries.first[:tags]).not_to eq(right.to_apollo_entries.first[:tags])
+
+      registry.erase_partner!(agent_id: 'right', identity: identity_x)
+      expect(registry.known_identities(agent_id: 'left')).to eq([identity_x])
+      expect(registry.known_identities(agent_id: 'right')).to be_empty
+      expect(registry.known_identities).to be_empty
     end
   end
 
   describe '#erase_partner!(identity:)' do
     before do
       store = registry.for(identity: identity_x)
-      store.record_advisory(advisory_id: 'ax', advisory_types: [:tone_adjustment])
-      store.evaluate_reaction(observation: { content: 'thanks' })
+      store.record_advisory(advisory_id: 'ax', advisory_types: [:tone_adjustment], applied: receipt)
+      store.evaluate_reaction(observation: { identity: identity_x, advisory_id: 'ax', content: 'thanks' })
 
       registry.for(identity: identity_y)
     end
@@ -72,6 +90,20 @@ RSpec.describe Legion::Extensions::Agentic::Social::Calibration::Helpers::Calibr
       original_y = store_y.object_id
       registry.erase_partner!(identity: identity_x)
       expect(registry.for(identity: identity_y).object_id).to eq(original_y)
+    end
+
+    it 'blocks late work holding the previous store after the registry removes it' do
+      stale = registry.for(identity: identity_x)
+      stale.record_advisory(advisory_id: 'late', advisory_types: [:tone_adjustment], applied: receipt)
+      snapshot = stale.to_apollo_entries.first
+      registry.erase_partner!(identity: identity_x)
+
+      expect(stale.to_apollo_entries).to be_empty
+      expect(stale.history).to be_empty
+      expect(stale.calibration_weights.values).to all(eq(0.5))
+      expect(stale.record_advisory(advisory_id: 'new', advisory_types: [:tone_adjustment], applied: receipt)).to be false
+      expect(stale.evaluate_reaction(observation: { identity: identity_x, advisory_id: 'late', content: 'Perfect' })).to be_nil
+      expect(stale.from_apollo(store: double('snapshot', query: { success: true, results: [snapshot] }))).to be false
     end
 
     it 'returns true' do

@@ -4,36 +4,36 @@ RSpec.describe Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers do
   describe '.valid_tier?' do
     it 'accepts valid tiers' do
       %i[autonomous act_notify consult human_only].each do |tier|
-        expect(described_class.valid_tier?(tier)).to be true
+        expect(described_class.valid_tier?(tier: tier)).to be true
       end
     end
 
     it 'rejects invalid tiers' do
-      expect(described_class.valid_tier?(:invalid)).to be false
+      expect(described_class.valid_tier?(tier: :invalid)).to be false
     end
   end
 
   describe '.promote' do
     it 'promotes consult to act_notify' do
-      expect(described_class.promote(:consult)).to eq(:act_notify)
+      expect(described_class.promote(current_tier: :consult)).to eq(:act_notify)
     end
 
     it 'promotes act_notify to autonomous' do
-      expect(described_class.promote(:act_notify)).to eq(:autonomous)
+      expect(described_class.promote(current_tier: :act_notify)).to eq(:autonomous)
     end
 
     it 'cannot promote beyond autonomous' do
-      expect(described_class.promote(:autonomous)).to eq(:autonomous)
+      expect(described_class.promote(current_tier: :autonomous)).to eq(:autonomous)
     end
   end
 
   describe '.demote' do
     it 'demotes consult to human_only' do
-      expect(described_class.demote(:consult)).to eq(:human_only)
+      expect(described_class.demote(current_tier: :consult)).to eq(:human_only)
     end
 
     it 'cannot demote beyond human_only' do
-      expect(described_class.demote(:human_only)).to eq(:human_only)
+      expect(described_class.demote(current_tier: :human_only)).to eq(:human_only)
     end
   end
 

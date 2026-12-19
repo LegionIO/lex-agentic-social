@@ -1,5 +1,11 @@
 # frozen_string_literal: true
 
+require 'time'
+require 'legion/json'
+require 'legion/logging'
+require 'legion/extensions/agentic/social/snapshot_subject'
+require 'securerandom'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,11 +13,14 @@ module Legion
         module TheoryOfMind
           module Helpers
             class MentalStateTracker
+              include Legion::Logging::Helper
+
               attr_reader :agent_models, :prediction_log
 
-              def initialize
+              def initialize(**)
                 @agent_models = {}
                 @prediction_log = []
+                @prediction_mutex = Mutex.new
                 @dirty = false
               end
 
@@ -24,27 +33,34 @@ module Legion
                 self
               end
 
-              def to_apollo_entries
-                @agent_models.map do |agent_id, model|
-                  tags = build_apollo_tags(agent_id)
+              def to_apollo_entries(**)
+                @agent_models.filter_map do |agent_id, model|
+                  attributes = Legion::Extensions::Agentic::Social::SnapshotSubject.attributes(
+                    identity: agent_id, prefix: %w[theory_of_mind agent_model], private_data: true
+                  )
+                  next unless attributes
+
                   content = Legion::JSON.dump({
                                                 agent_id:   agent_id.to_s,
                                                 beliefs:    serialize_beliefs(model.beliefs),
                                                 desires:    model.desires,
                                                 intentions: model.intentions
                                               })
-                  { content: content, tags: tags }
+                  attributes.merge(content: content)
                 end
               end
 
-              def from_apollo(store:)
+              def from_apollo(store:, **)
                 result = store.query(text: 'theory_of_mind agent_model', tags: %w[theory_of_mind agent_model])
                 return false unless result[:success] && result[:results]&.any?
 
                 result[:results].each { |entry| restore_from_entry(entry) }
                 true
-              rescue StandardError => e
-                Legion::Logging.warn("[mental_state_tracker] from_apollo error: #{e.message}")
+              rescue IOError, SystemCallError => e
+                error = IOError.new('Unable to restore mental state')
+                frames = e.backtrace_locations || caller_locations(0, 8)
+                error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
+                handle_exception(error, level: :warn, operation: :restore_mental_state, source_class: e.class.name)
                 false
               end
 
@@ -72,7 +88,7 @@ module Legion
                 @dirty = true
               end
 
-              def predict_behavior(agent_id:, context: {})
+              def predict_behavior(agent_id:, context: {}, **)
                 model = @agent_models[agent_id]
                 return nil unless model
 
@@ -80,6 +96,7 @@ module Legion
                 desire    = model.strongest_desire
 
                 prediction = {
+                  prediction_id:      SecureRandom.uuid.freeze,
                   agent_id:           agent_id,
                   predicted_action:   intention&.dig(:action),
                   action_confidence:  intention&.dig(:confidence),
@@ -89,17 +106,33 @@ module Legion
                   interactions_seen:  model.interaction_count
                 }
 
-                @prediction_log << prediction.merge(predicted_at: Time.now.utc)
-                trim_prediction_log
+                @prediction_mutex.synchronize do
+                  @prediction_log << prediction.merge(predicted_at: Time.now.utc)
+                  trim_prediction_log
+                end
 
                 prediction
               end
 
-              def record_prediction_outcome(agent_id:, outcome:)
-                model = @agent_models[agent_id]
-                return nil unless model
+              def record_prediction_outcome(agent_id:, outcome:, prediction_id: nil, **)
+                return if prediction_id.to_s.empty?
 
-                model.update_prediction_accuracy(outcome)
+                grade = %i[correct incorrect partially_correct].find { |value| value == outcome || value.to_s == outcome }
+                return unless grade
+
+                @prediction_mutex.synchronize do
+                  model = @agent_models[agent_id]
+                  return unless model
+
+                  prediction = @prediction_log.find do |item|
+                    item[:prediction_id] == prediction_id && item[:agent_id] == agent_id && !item[:outcome]
+                  end
+                  return unless prediction && prediction[:predicted_action]
+
+                  model.update_prediction_accuracy(outcome: grade)
+                  prediction[:outcome] = grade
+                  @dirty = true
+                end
               end
 
               def false_belief_check(agent_id:, known_truths:)
@@ -128,8 +161,10 @@ module Legion
                 }
               end
 
-              def pending_prediction(agent_id:)
-                @prediction_log.reverse.find { |p| p[:agent_id] == agent_id }
+              def pending_prediction(agent_id:, **)
+                @prediction_mutex.synchronize do
+                  @prediction_log.reverse_each.find { |p| p[:agent_id] == agent_id && !p[:outcome] }&.dup
+                end
               end
 
               def decay_all
@@ -202,19 +237,6 @@ module Legion
                 @prediction_log.shift while @prediction_log.size > 200
               end
 
-              def build_apollo_tags(agent_id)
-                tags = ['theory_of_mind', 'agent_model', agent_id.to_s]
-                tags << 'partner' if defined?(Legion::Gaia::BondRegistry) && partner_agent?(agent_id)
-                tags
-              end
-
-              def partner_agent?(agent_id)
-                Legion::Gaia::BondRegistry.partner?(agent_id.to_s)
-              rescue StandardError => e
-                Legion::Logging.debug("[mental_state_tracker] BondRegistry check failed: #{e.message}")
-                false
-              end
-
               def serialize_beliefs(beliefs)
                 beliefs.transform_keys(&:to_s).transform_values do |b|
                   b.merge(updated_at: b[:updated_at]&.iso8601)
@@ -222,44 +244,63 @@ module Legion
               end
 
               def restore_from_entry(entry)
-                data = Legion::JSON.parse(entry[:content])
-                agent_id = data['agent_id'] || data[:agent_id]
+                return unless entry.is_a?(Hash) && entry[:content].is_a?(String)
+
+                data = Legion::JSON.load(entry[:content])
+                return unless data.is_a?(Hash)
+
+                agent_id = data[:agent_id]
                 return unless agent_id
 
                 model = model_for(agent_id)
-                restore_beliefs(model, data['beliefs'] || {})
-                restore_desires(model, data['desires'] || [])
-                restore_intentions(model, data['intentions'] || [])
-              rescue StandardError => e
-                Legion::Logging.debug("[mental_state_tracker] restore entry failed: #{e.message}")
+                restore_beliefs(model, data[:beliefs] || {})
+                restore_desires(model, data[:desires] || [])
+                restore_intentions(model, data[:intentions] || [])
+              rescue Legion::JSON::ParseError => e
+                error = e.class.new('Invalid private mental state')
+                frames = e.backtrace_locations || caller_locations(0, 8)
+                error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
+                handle_exception(error, level: :warn, operation: :decode_mental_state)
                 nil
               end
 
               def restore_beliefs(model, beliefs_data)
+                return unless beliefs_data.is_a?(Hash)
+
                 beliefs_data.each do |domain, belief|
+                  next unless belief.is_a?(Hash) && belief[:confidence].is_a?(Numeric)
+
                   model.update_belief(
                     domain:     domain.to_sym,
-                    content:    belief['content'],
-                    confidence: belief['confidence'].to_f,
-                    source:     (belief['source'] || :restored).to_sym
+                    content:    belief[:content],
+                    confidence: belief[:confidence].to_f,
+                    source:     (belief[:source] || :restored).to_sym
                   )
                 end
               end
 
               def restore_desires(model, desires_data)
+                return unless desires_data.is_a?(Array)
+
                 desires_data.each do |desire|
+                  next unless desire.is_a?(Hash)
+
                   model.update_desire(
-                    goal:     desire['goal'],
-                    priority: (desire['priority'] || :medium).to_sym
+                    goal:     desire[:goal],
+                    priority: (desire[:priority] || :medium).to_sym
                   )
                 end
               end
 
               def restore_intentions(model, intentions_data)
+                return unless intentions_data.is_a?(Array)
+
                 intentions_data.each do |intention|
+                  next unless intention.is_a?(Hash) && intention[:action].is_a?(String)
+
                   model.update_intention(
-                    action:     intention['action'].to_sym,
-                    confidence: (intention['confidence'] || :possible).to_sym
+                    action:     intention[:action].to_sym,
+                    confidence: (intention[:confidence] || :possible).to_sym
                   )
                 end
               end

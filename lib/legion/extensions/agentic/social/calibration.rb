@@ -1,10 +1,11 @@
 # frozen_string_literal: true
 
-require_relative 'calibration/helpers/constants'
-require_relative 'calibration/helpers/calibration_store'
-require_relative 'calibration/helpers/calibration_registry'
-require_relative 'calibration/runners/calibration'
-require_relative 'calibration/client'
+require 'legion/extensions/agentic/social/calibration/feedback'
+require 'legion/extensions/agentic/social/calibration/helpers/constants'
+require 'legion/extensions/agentic/social/calibration/helpers/calibration_store'
+require 'legion/extensions/agentic/social/calibration/helpers/calibration_registry'
+require 'legion/extensions/agentic/social/calibration/runners/calibration'
+require 'legion/extensions/agentic/social/calibration/client'
 
 module Legion
   module Extensions
