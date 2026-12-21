@@ -122,8 +122,13 @@ RSpec.describe Legion::Extensions::Agentic::Social::Attachment::Helpers::Attachm
       expect(store.from_apollo(store: mock_store)).to be false
     end
 
+    it 'propagates programming errors in the snapshot query' do
+      allow(mock_store).to receive(:query).and_raise(ArgumentError, 'bad keyword')
+      expect { store.from_apollo(store: mock_store) }.to raise_error(ArgumentError, 'bad keyword')
+    end
+
     it 'returns false on error' do
-      allow(mock_store).to receive(:query).and_raise(StandardError, 'db error')
+      allow(mock_store).to receive(:query).and_raise(Sequel::DatabaseError, 'db error')
       expect(store.from_apollo(store: mock_store)).to be false
     end
   end

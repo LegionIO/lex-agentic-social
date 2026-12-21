@@ -361,8 +361,8 @@ RSpec.describe Legion::Extensions::Agentic::Social::Social::Helpers::SocialGraph
     it 'entry content is a JSON string' do
       graph.update_reputation(agent_id: :a1, dimension: :reliability, signal: 0.8)
       entry = graph.to_apollo_entries.first
-      parsed = JSON.parse(entry[:content])
-      expect(parsed).to have_key('agent_id')
+      parsed = Legion::JSON.load(entry[:content])
+      expect(parsed).to have_key(:agent_id)
     end
 
     it 'entry tags include social_graph, reputation, and agent_id' do
@@ -385,9 +385,31 @@ RSpec.describe Legion::Extensions::Agentic::Social::Social::Helpers::SocialGraph
       expect(result).to be false
     end
 
+    it 'skips invalid entries and reports malformed JSON without exposing its contents' do
+      rows = [{ content: '{private reputation' },
+              { content: Legion::JSON.dump({ agent_id: 'wrong', scores: { reliability: 'invalid' } }) },
+              { content: Legion::JSON.dump({ agent_id: 'peer', scores: { reliability: 0.8 } }) }]
+      allow(mock_store).to receive(:query).and_return({ success: true, results: rows })
+      expect(graph).to receive(:handle_exception).with(
+        an_instance_of(Legion::JSON::ParseError), level: :warn, operation: :decode_reputation
+      ) do |error|
+        expect(error.message).not_to include('private reputation')
+        expect(error.data).to be_nil
+        expect(error.cause).to be_nil
+      end
+      expect(graph.from_apollo(store: mock_store)).to be(true)
+      expect(graph.reputation_scores.keys).to eq(['peer'])
+      expect(graph.reputation_scores['peer'][:reliability]).to eq(0.8)
+    end
+
+    it 'does not swallow a programming error in the store' do
+      allow(mock_store).to receive(:query).and_raise(ArgumentError, 'bad keyword')
+      expect { graph.from_apollo(store: mock_store) }.to raise_error(ArgumentError, 'bad keyword')
+    end
+
     it 'populates reputation_scores from stored JSON' do
       scores = { reliability: 0.8, competence: 0.7, benevolence: 0.5, integrity: 0.5, influence: 0.5 }
-      content = JSON.dump({ agent_id: 'a1', scores: scores, updated_at: Time.now.utc.iso8601 })
+      content = Legion::JSON.dump({ agent_id: 'a1', scores: scores, updated_at: Time.now.utc.iso8601 })
       allow(mock_store).to receive(:query).and_return(
         { success: true, results: [{ content: content, tags: '["social_graph","reputation","a1"]' }] }
       )

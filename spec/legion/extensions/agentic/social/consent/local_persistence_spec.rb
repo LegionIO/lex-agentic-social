@@ -7,29 +7,28 @@ require 'sequel/extensions/migration'
 RSpec.describe Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap do
   let(:db) { Sequel.sqlite(keep_reference: false) }
 
+  let(:domains) { Legion::Data::Model::Local::Social::ConsentDomain.on(database: db) }
+  let(:migrations) { Legion::Data::Local.registered_migrations.fetch(:consent) }
+
   before do
-    root = Gem.loaded_specs.fetch('lex-agentic-social').gem_dir
-    migrations = File.join(root, 'lib/legion/extensions/agentic/social/consent/local_migrations')
     Sequel::Migrator.run(db, migrations)
 
-    connection = db
-    stub_const('Legion::Data::Local', Module.new do
-      define_singleton_method(:connected?) { true }
-      define_singleton_method(:connection) { connection }
-    end)
+    allow(Legion::Data::Local).to receive(:connected?).and_return(true)
+    allow(Legion::Data::Local).to receive(:connection).and_return(db)
+    require 'legion/extensions/agentic/social/consent/models/consent_domain'
   end
 
   after { db.disconnect }
 
   it 'never treats a restored deployment consent tier or its action counts as private calibration evidence' do
-    db[:consent_domains].insert(domain_key: 'format_adjustment', tier: 'autonomous', success_count: 50, total_actions: 50)
+    domains.insert(domain_key: 'format_adjustment', tier: 'autonomous', success_count: 50, total_actions: 50)
     expect(described_class.new.tier(domain: 'format_adjustment')).to eq(:autonomous)
 
     client = Legion::Extensions::Agentic::Social::Calibration::Client.new
     private_state = client.calibration_stats(agent_id: 'agent-a', identity: 'human-a')
     expect(private_state[:weights].values.uniq).to eq([0.5])
     expect(private_state[:history_counts]).to be_empty
-    expect(db[:consent_domains].count).to eq(1)
+    expect(domains.count).to eq(1)
   end
 
   describe 'save_to_local' do
@@ -39,7 +38,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap
       map.record_outcome(domain: 'email', success: true)
       map.save_to_local
 
-      row = db[:consent_domains].where(domain_key: 'email').first
+      row = domains.where(domain_key: 'email').first
       expect(row).not_to be_nil
       expect(row[:domain_key]).to eq('email')
       expect(row[:tier]).to eq('consult')
@@ -55,7 +54,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap
       map.record_outcome(domain: 'email', success: false)
       map.save_to_local
 
-      rows = db[:consent_domains].where(domain_key: 'email').all
+      rows = domains.where(domain_key: 'email').all
       expect(rows.size).to eq(1)
       expect(rows.first[:failure_count]).to eq(1)
       expect(rows.first[:total_actions]).to eq(2)
@@ -66,7 +65,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap
       map.change_tier(domain: 'scheduling', tier: :autonomous)
       map.save_to_local
 
-      row = db[:consent_domains].where(domain_key: 'scheduling').first
+      row = domains.where(domain_key: 'scheduling').first
       expect(row[:tier]).to eq('autonomous')
     end
 
@@ -75,7 +74,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap
       map.change_tier(domain: 'scheduling', tier: :autonomous)
       map.save_to_local
 
-      row = db[:consent_domains].where(domain_key: 'scheduling').first
+      row = domains.where(domain_key: 'scheduling').first
       parsed = Legion::JSON.load(row[:history])
       expect(parsed).to be_an(Array)
       expect(parsed.first[:from]).to eq('consult')
@@ -88,13 +87,13 @@ RSpec.describe Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap
       map.record_outcome(domain: 'calendar', success: false)
       map.save_to_local
 
-      expect(db[:consent_domains].count).to eq(2)
+      expect(domains.count).to eq(2)
     end
   end
 
   describe 'load_from_local' do
     it 'restores domain state from the database' do
-      db[:consent_domains].insert(
+      domains.insert(
         domain_key:    'email',
         tier:          'act_notify',
         success_count: 5,
@@ -113,20 +112,19 @@ RSpec.describe Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap
       map = described_class.new
       map.change_tier(domain: 'calendar', tier: :act_notify)
       map.change_tier(domain: 'calendar', tier: :human_only)
-      original = db[:consent_domains].where(domain_key: 'calendar').first
-      allow(Legion::Settings).to receive(:[]).and_call_original
-      allow(Legion::Settings).to receive(:[]).with(:extensions).and_return({ agentic: { social: { consent: { history_limit: 1 } } } })
-
-      restored = described_class.new
-      expect(restored.tier(domain: 'calendar')).to eq(:human_only)
-      expect(restored.domains['calendar'][:history].size).to eq(2)
-      expect(db[:consent_domains].where(domain_key: 'calendar').first).to eq(original)
-      restored.change_tier(domain: 'calendar', tier: :consult)
-      expect(restored.domains['calendar'][:history]).to match([include(from: :human_only, to: :consult)])
+      original = domains.where(domain_key: 'calendar').first
+      Legion::Settings.with_overlay(extensions: { agentic: { social: { consent: { history_limit: 1 } } } }) do
+        restored = described_class.new
+        expect(restored.tier(domain: 'calendar')).to eq(:human_only)
+        expect(restored.domains['calendar'][:history].size).to eq(2)
+        expect(domains.where(domain_key: 'calendar').first).to eq(original)
+        restored.change_tier(domain: 'calendar', tier: :consult)
+        expect(restored.domains['calendar'][:history]).to match([include(from: :human_only, to: :consult)])
+      end
     end
 
     it 'restores pending fields with default nil values' do
-      db[:consent_domains].insert(
+      domains.insert(
         domain_key:    'email',
         tier:          'consult',
         success_count: 1,
@@ -146,7 +144,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap
 
     it 'restores history as an array of hashes with symbol keys' do
       history_json = Legion::JSON.dump([{ 'from' => 'consult', 'to' => 'act_notify', 'at' => Time.now.utc.to_s }])
-      db[:consent_domains].insert(
+      domains.insert(
         domain_key:    'scheduling',
         tier:          'act_notify',
         success_count: 10,
@@ -163,7 +161,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap
     end
 
     it 'preserves the saved tier when its historical detail is unreadable' do
-      db[:consent_domains].insert(domain_key: 'calendar', tier: 'human_only', history: '{private history')
+      domains.insert(domain_key: 'calendar', tier: 'human_only', history: '{private history')
       expect_any_instance_of(described_class).to receive(:handle_exception).with(
         an_instance_of(Legion::JSON::ParseError), level: :warn, operation: :decode_consent_history
       ) do |_map, error|
@@ -178,7 +176,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap
     end
 
     it 'handles empty history JSON gracefully' do
-      db[:consent_domains].insert(
+      domains.insert(
         domain_key:    'empty_history',
         tier:          'consult',
         success_count: 0,
@@ -193,6 +191,28 @@ RSpec.describe Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap
   end
 
   describe 'round-trip persistence' do
+    it 'keeps a second local store isolated when the connection changes' do
+      described_class.new.change_tier(domain: 'email', tier: :human_only)
+      Sequel.sqlite(keep_reference: false) do |other|
+        Sequel::Migrator.run(other, migrations)
+        allow(Legion::Data::Local).to receive(:connection).and_return(other)
+        second = described_class.new
+        expect(second.domains).to be_empty
+        second.change_tier(domain: 'email', tier: :act_notify)
+        expect(described_class.new.tier(domain: 'email')).to eq(:act_notify)
+        expect(domains.where(domain_key: 'email').first[:tier]).to eq('human_only')
+      end
+    end
+
+    it 'does not overwrite a newer consent decision when another domain changes' do
+      first = described_class.new
+      first.record_outcome(domain: 'email', success: true)
+      second = described_class.new
+      first.change_tier(domain: 'email', tier: :human_only)
+      second.record_outcome(domain: 'calendar', success: true)
+      expect(described_class.new.tier(domain: 'email')).to eq(:human_only)
+    end
+
     it 'saves and restores earned tier' do
       # First instance: build history and promote
       map1 = described_class.new

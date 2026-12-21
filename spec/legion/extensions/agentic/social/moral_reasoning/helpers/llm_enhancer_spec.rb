@@ -12,6 +12,12 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
     ]
   end
 
+  it 'propagates a programming error in the optional host' do
+    stub_const('Legion::LLM', Module.new)
+    allow(Legion::LLM).to receive(:started?).and_raise(NoMethodError, 'missing dependency')
+    expect { described_class.available? }.to raise_error(NoMethodError, 'missing dependency')
+  end
+
   describe '.available?' do
     context 'when Legion::LLM is not defined' do
       it 'returns false' do
@@ -21,7 +27,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
 
     context 'when Legion::LLM is defined but not started' do
       before do
-        stub_const('Legion::LLM', double(respond_to?: true, started?: false))
+        stub_const('Legion::LLM', double(started?: false))
       end
 
       it 'returns false' do
@@ -31,7 +37,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
 
     context 'when Legion::LLM is started' do
       before do
-        stub_const('Legion::LLM', double(respond_to?: true, started?: true))
+        stub_const('Legion::LLM', double(started?: true))
       end
 
       it 'returns true' do
@@ -41,11 +47,12 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
 
     context 'when Legion::LLM raises an error' do
       before do
-        stub_const('Legion::LLM', double)
-        allow(Legion::LLM).to receive(:respond_to?).and_raise(StandardError, 'boom')
+        stub_const('Legion::LLM', Module.new)
+        allow(Legion::LLM).to receive(:started?).and_raise(IOError, 'boom')
       end
 
       it 'returns false' do
+        expect(enhancer).to receive(:handle_exception).with(an_instance_of(IOError), level: :warn, operation: :llm_available)
         expect(enhancer.available?).to be false
       end
     end
@@ -57,15 +64,26 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
         REASONING: This action demonstrates care for others and promotes fairness. It strengthens the foundational values of justice and compassion.
         IMPACT: care=0.3 | fairness=0.2 | loyalty=-0.1 | authority=0.0 | sanctity=0.1 | liberty=0.15
       TEXT
-      double('response', content: content)
+      double(message: { content: content })
     end
 
     before do
-      stub_const('Legion::LLM', double)
-      chat = double('chat')
-      allow(Legion::LLM).to receive(:chat).and_return(chat)
-      allow(chat).to receive(:with_instructions)
-      allow(chat).to receive(:ask).and_return(mock_response)
+      stub_const('Legion::LLM', Module.new)
+      allow(Legion::LLM).to receive(:chat).and_return(mock_response)
+    end
+
+    it 'reports a provider failure once without resubmitting the prompt' do
+      stub_const('Legion::LLM::LLMError', Class.new(StandardError))
+      failure = Legion::LLM::LLMError.new('provider unavailable')
+      expect(Legion::LLM).to receive(:chat).once.and_raise(failure)
+      expect(described_class).to receive(:handle_exception).with(failure, level: :warn, operation: :evaluate_action)
+      expect(described_class.evaluate_action(action: :test, description: 'test', foundations: foundations)).to be_nil
+    end
+
+    it 'does not swallow errors in the inference invocation' do
+      stub_const('Legion::LLM::LLMError', Class.new(StandardError))
+      allow(Legion::LLM).to receive(:chat).and_raise(ArgumentError, 'bad input')
+      expect { described_class.evaluate_action(action: :test, description: 'test', foundations: foundations) }.to raise_error(ArgumentError, 'bad input')
     end
 
     it 'returns reasoning and foundation_impacts' do
@@ -102,10 +120,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
 
     context 'when LLM raises an error' do
       before do
-        chat = double('chat')
-        allow(Legion::LLM).to receive(:chat).and_return(chat)
-        allow(chat).to receive(:with_instructions)
-        allow(chat).to receive(:ask).and_raise(StandardError, 'API unavailable')
+        allow(Legion::LLM).to receive(:chat).and_raise(IOError, 'API unavailable')
       end
 
       it 'returns nil' do
@@ -120,10 +135,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
 
     context 'when response has no content' do
       before do
-        chat = double('chat')
-        allow(Legion::LLM).to receive(:chat).and_return(chat)
-        allow(chat).to receive(:with_instructions)
-        allow(chat).to receive(:ask).and_return(double('response', content: nil))
+        allow(Legion::LLM).to receive(:chat).and_return(double(message: { content: nil }))
       end
 
       it 'returns nil' do
@@ -138,11 +150,8 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
 
     context 'when response has malformed IMPACT line' do
       before do
-        bad_response = double('response', content: 'REASONING: some text only, no IMPACT line')
-        chat = double('chat')
-        allow(Legion::LLM).to receive(:chat).and_return(chat)
-        allow(chat).to receive(:with_instructions)
-        allow(chat).to receive(:ask).and_return(bad_response)
+        bad_response = double(message: { content: 'REASONING: some text only, no IMPACT line' })
+        allow(Legion::LLM).to receive(:chat).and_return(bad_response)
       end
 
       it 'returns nil' do
@@ -151,13 +160,13 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
       end
     end
 
-    context 'when LLM returns a native content response (direct dispatch path)' do
+    context 'when the inference host returns a message envelope' do
       let(:native_response) do
         content = <<~TEXT
           REASONING: Native dispatch evaluated this action as broadly positive.
           IMPACT: care=0.4 | fairness=0.3 | loyalty=0.1 | authority=0.0 | sanctity=0.2 | liberty=0.1
         TEXT
-        double('native_response', content: content)
+        double(message: { content: content })
       end
 
       before do
@@ -210,15 +219,12 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
         CONFIDENCE: 0.82
         REASONING: From a care ethics perspective, prioritizing the wellbeing of those directly affected aligns with the core principle of nurturing relationships and responding to vulnerability.
       TEXT
-      double('response', content: content)
+      double(message: { content: content })
     end
 
     before do
-      stub_const('Legion::LLM', double)
-      chat = double('chat')
-      allow(Legion::LLM).to receive(:chat).and_return(chat)
-      allow(chat).to receive(:with_instructions)
-      allow(chat).to receive(:ask).and_return(mock_response)
+      stub_const('Legion::LLM', Module.new)
+      allow(Legion::LLM).to receive(:chat).and_return(mock_response)
     end
 
     it 'returns chosen_option, confidence, and reasoning' do
@@ -245,10 +251,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
 
     context 'when LLM raises an error' do
       before do
-        chat = double('chat')
-        allow(Legion::LLM).to receive(:chat).and_return(chat)
-        allow(chat).to receive(:with_instructions)
-        allow(chat).to receive(:ask).and_raise(StandardError, 'timeout')
+        allow(Legion::LLM).to receive(:chat).and_raise(IOError, 'timeout')
       end
 
       it 'returns nil' do
@@ -263,11 +266,8 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
 
     context 'when response is malformed' do
       before do
-        bad_response = double('response', content: 'This is just some text without any format markers.')
-        chat = double('chat')
-        allow(Legion::LLM).to receive(:chat).and_return(chat)
-        allow(chat).to receive(:with_instructions)
-        allow(chat).to receive(:ask).and_return(bad_response)
+        bad_response = double(message: { content: 'This is just some text without any format markers.' })
+        allow(Legion::LLM).to receive(:chat).and_return(bad_response)
       end
 
       it 'returns nil' do
@@ -280,14 +280,14 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
       end
     end
 
-    context 'when LLM returns a native content response (direct dispatch path)' do
+    context 'when the inference host returns a message envelope' do
       let(:native_response) do
         content = <<~TEXT
           CHOSEN: opt_b
           CONFIDENCE: 0.75
           REASONING: Native dispatch selected option b based on deontological constraints.
         TEXT
-        double('native_response', content: content)
+        double(message: { content: content })
       end
 
       before do

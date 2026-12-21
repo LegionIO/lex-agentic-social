@@ -5,7 +5,7 @@ require 'timeout'
 require 'sequel'
 require 'legion/json'
 require 'legion/logging'
-require 'legion/extensions/agentic/social/helpers/policy'
+require 'legion/extensions/agentic/social/helpers/settings_validation'
 require 'legion/extensions/agentic/social/snapshot_subject'
 require 'legion/extensions/agentic/social/attachment/helpers/constants'
 require 'legion/extensions/agentic/social/attachment/helpers/attachment_model'
@@ -18,9 +18,8 @@ module Legion
         module Attachment
           module Runners
             module Attachment
+              extend self
               include Legion::Logging::Helper
-              include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers) &&
-                                                          Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
               def update_attachment(tick_results: {}, human_observations: [], **)
                 agents = collect_agent_ids(tick_results, human_observations)
@@ -213,7 +212,8 @@ module Legion
               end
 
               def bond_reflection(model:, patterns:, arc:)
-                policy = Legion::Extensions::Agentic::Social::Helpers::Policy.attachment
+                policy = Legion::Extensions::Agentic::Social.settings[:attachment]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.attachment!(policy: policy)
                 health = compute_relationship_health(model: model, comm_patterns: patterns, arc_state: arc, weights: policy[:health_weights])
                 {
                   stage:                   model.bond_stage,
@@ -251,7 +251,7 @@ module Legion
 
               # Use the same subject-checked observation as the health score.
               # A freshly constructed memory runner has no interaction history.
-              def absence_exceeds_pattern?(pattern:, multiplier: Legion::Extensions::Agentic::Social::Helpers::Policy.attachment[:absence_gap_multiplier], **)
+              def absence_exceeds_pattern?(pattern:, multiplier:, **)
                 gap = pattern[:average_gap_seconds] || pattern[:avg_gap]
                 return false unless gap.is_a?(Numeric) && gap.finite? && gap.positive?
 

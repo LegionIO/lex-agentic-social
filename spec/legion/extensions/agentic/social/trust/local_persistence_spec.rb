@@ -2,6 +2,7 @@
 
 require 'spec_helper'
 require 'sequel'
+require 'legion/data/local'
 
 RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap do
   subject(:map) { described_class.new }
@@ -301,6 +302,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap do
 
   describe 'round-trip via to_apollo_entries / from_apollo' do
     let(:db) { Sequel.sqlite(keep_reference: false) }
+    let(:snapshots) { Legion::Data::Model::Local::Social::Snapshot.on(database: db) }
     let(:mock_store) { double('ApolloLocal') }
 
     before do
@@ -310,8 +312,10 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap do
         String :content, text: true, null: false
         String :tags, text: true, null: false, unique: true
       end
+      allow(Legion::Data::Local).to receive(:connection).and_return(db)
+      require 'fixtures/local/social/snapshot'
       allow(mock_store).to receive(:query).with(text: 'trust trust_entry', tags: %w[trust trust_entry]) do
-        { success: true, results: db[:entries].all }
+        { success: true, results: snapshots.all }
       end
     end
 
@@ -319,7 +323,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap do
 
     def persist_entries(**)
       map.to_apollo_entries.each do |entry|
-        db[:entries].insert(content: entry.fetch(:content), tags: Legion::JSON.dump(entry.fetch(:tags)))
+        snapshots.insert(content: entry.fetch(:content), tags: Legion::JSON.dump(entry.fetch(:tags)))
       end
     end
 
@@ -329,7 +333,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap do
       map.record_interaction(agent_id: 'private-peer', positive: true, partner_identity: 'human')
       persist_entries
 
-      expect(db[:entries].count).to eq(1)
+      expect(snapshots.count).to eq(1)
       restored = described_class.new
       expect(restored.from_apollo(store: mock_store)).to be true
       expect(restored.entry(agent_id: 'peer')[:interaction_count]).to eq(25)
@@ -366,9 +370,9 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap do
     it 'does not reinterpret a stale owner-tagged trust snapshot as generic trust' do
       map.record_interaction(agent_id: 'peer', positive: true)
       entry = map.to_apollo_entries.first
-      db[:entries].insert(content: entry[:content], tags: Legion::JSON.dump(entry[:tags] + ['partner:one']))
+      snapshots.insert(content: entry[:content], tags: Legion::JSON.dump(entry[:tags] + ['partner:one']))
       owned = Legion::JSON.load(entry[:content]).merge(partner_identity: 'two')
-      db[:entries].insert(content: Legion::JSON.dump(owned), tags: Legion::JSON.dump(entry[:tags]))
+      snapshots.insert(content: Legion::JSON.dump(owned), tags: Legion::JSON.dump(entry[:tags]))
 
       restored = described_class.new
       expect(restored.from_apollo(store: mock_store)).to be false

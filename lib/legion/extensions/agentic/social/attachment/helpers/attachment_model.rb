@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/social/attachment/helpers/constants'
+
 module Legion
   module Extensions
     module Agentic
@@ -15,7 +17,7 @@ module Legion
                 @attachment_strength  = 0.0
                 @attachment_style     = :secure
                 @bond_stage           = :initial
-                @separation_tolerance = Constants::BASE_SEPARATION_TOLERANCE
+                @separation_tolerance = Legion::Extensions::Agentic::Social::Attachment::Helpers::Constants::BASE_SEPARATION_TOLERANCE
                 @interaction_count    = 0
               end
 
@@ -26,16 +28,16 @@ module Legion
                 direct_address_ratio = opts.fetch(:direct_address_ratio, 0.0)
                 channel_consistency  = opts.fetch(:channel_consistency, 0.0)
 
-                raw = (frequency_score * Constants::FREQUENCY_WEIGHT) +
-                      (reciprocity_score * Constants::RECIPROCITY_WEIGHT) +
-                      (prediction_accuracy * Constants::PREDICTION_ACCURACY_WEIGHT) +
-                      (direct_address_ratio * Constants::DIRECT_ADDRESS_WEIGHT) +
-                      (channel_consistency * Constants::CHANNEL_CONSISTENCY_WEIGHT)
+                raw = (frequency_score * Legion::Extensions::Agentic::Social::Attachment::Helpers::Constants::FREQUENCY_WEIGHT) +
+                      (reciprocity_score * Legion::Extensions::Agentic::Social::Attachment::Helpers::Constants::RECIPROCITY_WEIGHT) +
+                      (prediction_accuracy * Legion::Extensions::Agentic::Social::Attachment::Helpers::Constants::PREDICTION_ACCURACY_WEIGHT) +
+                      (direct_address_ratio * Legion::Extensions::Agentic::Social::Attachment::Helpers::Constants::DIRECT_ADDRESS_WEIGHT) +
+                      (channel_consistency * Legion::Extensions::Agentic::Social::Attachment::Helpers::Constants::CHANNEL_CONSISTENCY_WEIGHT)
 
                 @attachment_strength = if @interaction_count.zero?
                                          raw.clamp(0.0, 1.0)
                                        else
-                                         alpha = Constants::STRENGTH_ALPHA
+                                         alpha = Legion::Extensions::Agentic::Social::Attachment::Helpers::Constants::STRENGTH_ALPHA
                                          ((alpha * raw) + ((1.0 - alpha) * @attachment_strength)).clamp(0.0, 1.0)
                                        end
                 @interaction_count += 1
@@ -43,11 +45,13 @@ module Legion
 
               def update_stage!
                 new_stage = derive_stage
-                return if Constants::BOND_STAGES.index(new_stage) <= Constants::BOND_STAGES.index(@bond_stage)
+                if Legion::Extensions::Agentic::Social::Attachment::Helpers::Constants::BOND_STAGES.index(new_stage) <= Legion::Extensions::Agentic::Social::Attachment::Helpers::Constants::BOND_STAGES.index(@bond_stage)
+                  return
+                end
 
                 @bond_stage = new_stage
-                @separation_tolerance = Constants::BASE_SEPARATION_TOLERANCE +
-                                        Constants::SEPARATION_TOLERANCE_GROWTH.fetch(@bond_stage, 0)
+                @separation_tolerance = Legion::Extensions::Agentic::Social::Attachment::Helpers::Constants::BASE_SEPARATION_TOLERANCE +
+                                        Legion::Extensions::Agentic::Social::Attachment::Helpers::Constants::SEPARATION_TOLERANCE_GROWTH.fetch(@bond_stage, 0)
               end
 
               def derive_style!(opts = {})
@@ -55,7 +59,7 @@ module Legion
                 reciprocity_imbalance = opts.fetch(:reciprocity_imbalance, 0.0)
                 frequency             = opts.fetch(:frequency, 0.0)
                 direct_address_ratio  = opts.fetch(:direct_address_ratio, 0.0)
-                thresholds = Constants::STYLE_THRESHOLDS
+                thresholds = Legion::Extensions::Agentic::Social::Attachment::Helpers::Constants::STYLE_THRESHOLDS
                 @attachment_style = if frequency_variance > thresholds[:anxious_frequency_variance] &&
                                        reciprocity_imbalance > thresholds[:anxious_reciprocity_imbalance]
                                       :anxious
@@ -86,8 +90,8 @@ module Legion
               private
 
               def derive_stage
-                Constants::STAGE_THRESHOLDS.each_key.reverse_each do |stage|
-                  threshold = Constants::STAGE_THRESHOLDS[stage]
+                Legion::Extensions::Agentic::Social::Attachment::Helpers::Constants::STAGE_THRESHOLDS.each_key.reverse_each do |stage|
+                  threshold = Legion::Extensions::Agentic::Social::Attachment::Helpers::Constants::STAGE_THRESHOLDS[stage]
                   return stage if @interaction_count >= threshold[:interactions] &&
                                   @attachment_strength >= threshold[:strength]
                 end

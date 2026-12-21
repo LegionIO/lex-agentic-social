@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
+require 'timeout'
 require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -19,62 +21,42 @@ module Legion
 
               module_function
 
-              def available?
-                !!(defined?(Legion::LLM) && Legion::LLM.respond_to?(:started?) && Legion::LLM.started?)
-              rescue StandardError => e
-                log.warn("[social] available? rescued: #{e.class}: #{e.message}")
+              # Standalone clients can run without the optional inference host.
+              def available?(**)
+                return false unless defined?(Legion::LLM)
+
+                Legion::LLM.started?
+              rescue IOError, SystemCallError, Timeout::Error => e
+                handle_exception(e, level: :warn, operation: :llm_available)
                 false
               end
 
-              def evaluate_action(action:, description:, foundations:)
-                response = llm_ask(build_evaluate_action_prompt(action: action, description: description,
-                                                                foundations: foundations))
-                parse_evaluate_action_response(response)
-              rescue StandardError => e
-                log.warn "[moral_reasoning:llm] evaluate_action failed: #{e.message}"
+              def evaluate_action(action:, description:, foundations:, **)
+                prompt = build_evaluate_action_prompt(action: action, description: description, foundations: foundations)
+                parse_evaluate_action_response(llm_text(prompt: prompt, operation: :evaluate_action))
+              end
+
+              def resolve_dilemma(dilemma_description:, options:, framework:, **)
+                prompt = build_resolve_dilemma_prompt(dilemma_description: dilemma_description, options: options, framework: framework)
+                parse_resolve_dilemma_response(llm_text(prompt: prompt, operation: :resolve_dilemma))
+              end
+
+              def llm_text(prompt:, operation:)
+                return unless defined?(Legion::LLM)
+
+                response = Legion::LLM.chat(
+                  message: [
+                    { role: 'system', content: SYSTEM_PROMPT },
+                    { role: 'user', content: prompt }
+                  ],
+                  caller:  { extension: 'lex-agentic-social', mode: :moral_reasoning }
+                )
+                response&.message&.dig(:content)
+              rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
+                handle_exception(e, level: :warn, operation: operation)
                 nil
               end
-
-              def resolve_dilemma(dilemma_description:, options:, framework:)
-                response = llm_ask(build_resolve_dilemma_prompt(dilemma_description: dilemma_description,
-                                                                options: options, framework: framework))
-                parse_resolve_dilemma_response(response)
-              rescue StandardError => e
-                log.warn "[moral_reasoning:llm] resolve_dilemma failed: #{e.message}"
-                nil
-              end
-
-              def llm_ask(prompt)
-                if pipeline_available?
-                  response = Legion::LLM::Pipeline::GaiaCaller.chat(
-                    message: prompt,
-                    phase:   'moral_reasoning',
-                    caller:  { extension: 'lex-agentic-social', mode: :moral_reasoning }
-                  )
-                  content = response&.message&.dig(:content)
-                  ::Struct.new(:content).new(content) if content
-                else
-                  response = Legion::LLM.chat(
-                    message: [
-                      { role: 'system', content: SYSTEM_PROMPT },
-                      { role: 'user', content: prompt }
-                    ],
-                    caller:  { extension: 'lex-agentic-social', mode: :moral_reasoning }
-                  )
-                  response.respond_to?(:content) ? response : response.ask(prompt)
-                end
-              end
-              private_class_method :llm_ask
-
-              def pipeline_available?
-                !!(defined?(Legion::LLM::Pipeline::GaiaCaller) &&
-                   Legion::LLM.respond_to?(:pipeline_enabled?) &&
-                   Legion::LLM.pipeline_enabled?)
-              rescue StandardError => e
-                log.warn("[social] pipeline_available? rescued: #{e.class}: #{e.message}")
-                false
-              end
-              private_class_method :pipeline_available?
+              private_class_method :llm_text
 
               def build_evaluate_action_prompt(action:, description:, foundations:)
                 foundation_lines = foundations.map { |name, strength| "  #{name}: #{strength.round(3)}" }.join("\n")
@@ -98,10 +80,9 @@ module Legion
               end
               private_class_method :build_evaluate_action_prompt
 
-              def parse_evaluate_action_response(response)
-                return nil unless response&.content
+              def parse_evaluate_action_response(text)
+                return unless text.is_a?(String)
 
-                text            = response.content
                 reasoning_match = text.match(/REASONING:\s*(.+?)(?=\nIMPACT:|\z)/im)
                 impact_match    = text.match(/IMPACT:\s*(.+)/i)
                 return nil unless reasoning_match && impact_match
@@ -144,10 +125,9 @@ module Legion
               end
               private_class_method :build_resolve_dilemma_prompt
 
-              def parse_resolve_dilemma_response(response)
-                return nil unless response&.content
+              def parse_resolve_dilemma_response(text)
+                return unless text.is_a?(String)
 
-                text             = response.content
                 chosen_match     = text.match(/CHOSEN:\s*(.+)/i)
                 confidence_match = text.match(/CONFIDENCE:\s*([\d.]+)/i)
                 reasoning_match  = text.match(/REASONING:\s*(.+)/im)

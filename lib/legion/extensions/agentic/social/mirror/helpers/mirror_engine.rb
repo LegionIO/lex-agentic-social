@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/social/mirror/helpers/constants'
+require 'legion/extensions/agentic/social/mirror/helpers/mirror_event'
+require 'legion/extensions/agentic/social/mirror/helpers/simulation'
+
 module Legion
   module Extensions
     module Agentic
@@ -21,43 +25,42 @@ module Legion
 
               # The host invokes Observe, Simulate and Resonance on three separate modules.
               # Standalone clients continue to construct their own engine.
-              HOSTED_LOCK = Mutex.new
-              private_constant :HOSTED_LOCK
+              @hosted_lock = Mutex.new
 
               def self.hosted(**)
-                @hosted || HOSTED_LOCK.synchronize { @hosted ||= new }
+                @hosted_lock.synchronize { @hosted ||= new }
               end
 
               def initialize
                 @events        = []
                 @simulations   = []
-                @resonance_map = Hash.new(Constants::DEFAULT_RESONANCE)
+                @resonance_map = Hash.new(Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants::DEFAULT_RESONANCE)
               end
 
-              def observe(agent_id:, action_type:, context: {}, emotional_valence: 0.0)
-                event = MirrorEvent.new(
+              def observe(agent_id:, action_type:, context: {}, emotional_valence: 0.0, **)
+                event = Legion::Extensions::Agentic::Social::Mirror::Helpers::MirrorEvent.new(
                   agent_id:          agent_id,
                   action_type:       action_type,
                   context:           context,
                   emotional_valence: emotional_valence
                 )
                 @events << event
-                @events.shift while @events.size > Constants::MAX_EVENTS
+                @events.shift while @events.size > Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants::MAX_EVENTS
                 event
               end
 
-              def simulate(event, confidence: Constants::SIMULATION_CONFIDENCE_DEFAULT)
+              def simulate(event, confidence: Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants::SIMULATION_CONFIDENCE_DEFAULT)
                 resonance = compute_resonance_for(event)
                 outcome   = derive_outcome(event)
 
-                sim = Simulation.new(
+                sim = Legion::Extensions::Agentic::Social::Mirror::Helpers::Simulation.new(
                   event_id:            event.id,
                   simulated_outcome:   outcome,
                   confidence:          confidence,
                   emotional_resonance: resonance
                 )
                 @simulations << sim
-                @simulations.shift while @simulations.size > Constants::MAX_SIMULATIONS
+                @simulations.shift while @simulations.size > Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants::MAX_SIMULATIONS
                 sim
               end
 
@@ -75,12 +78,14 @@ module Legion
 
               def boost_resonance(agent_id)
                 current = @resonance_map[agent_id]
-                @resonance_map[agent_id] = (current + Constants::RESONANCE_BOOST).round(10).clamp(0.0, 1.0)
+                @resonance_map[agent_id] =
+                  (current + Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants::RESONANCE_BOOST).round(10).clamp(0.0, 1.0)
               end
 
               def decay_resonance(agent_id)
                 current = @resonance_map[agent_id]
-                @resonance_map[agent_id] = (current - Constants::RESONANCE_DECAY).round(10).clamp(0.0, 1.0)
+                @resonance_map[agent_id] =
+                  (current - Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants::RESONANCE_DECAY).round(10).clamp(0.0, 1.0)
               end
 
               def decay_all_resonances
@@ -103,7 +108,7 @@ module Legion
                 @events.select { |e| e.agent_id == agent_id }
               end
 
-              def simulation_history(limit: 20)
+              def simulation_history(limit: 20, **)
                 @simulations.last(limit).map(&:to_h)
               end
 
@@ -116,7 +121,7 @@ module Legion
               def compute_resonance_for(event)
                 base      = @resonance_map[event.agent_id]
                 valence   = event.emotional_valence.abs
-                resonance = (base + (valence * Constants::RESONANCE_BOOST)).round(10)
+                resonance = (base + (valence * Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants::RESONANCE_BOOST)).round(10)
                 resonance.clamp(0.0, 1.0)
               end
 

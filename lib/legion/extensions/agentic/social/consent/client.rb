@@ -10,10 +10,10 @@ module Legion
       module Social
         module Consent
           class Client
-            include Runners::Consent
+            include Legion::Extensions::Agentic::Social::Consent::Runners::Consent
 
             def initialize(**)
-              @consent_map = Helpers::ConsentMap.new
+              @consent_map = Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap.new
             end
 
             private

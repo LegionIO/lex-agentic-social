@@ -1,8 +1,12 @@
 # frozen_string_literal: true
 
+require 'timeout'
+require 'sequel'
 require 'legion/json'
 require 'legion/logging'
 require 'legion/extensions/agentic/social/snapshot_subject'
+require 'legion/extensions/agentic/social/attachment/helpers/attachment_model'
+
 module Legion
   module Extensions
     module Agentic
@@ -25,7 +29,7 @@ module Legion
                 key = agent_id.to_s
                 @models[key] ||= begin
                   @dirty = true
-                  AttachmentModel.new(agent_id: key)
+                  Legion::Extensions::Agentic::Social::Attachment::Helpers::AttachmentModel.new(agent_id: key)
                 end
               end
 
@@ -62,10 +66,8 @@ module Legion
                   @models[parsed[:agent_id].to_s] = Legion::Extensions::Agentic::Social::Attachment::Helpers::AttachmentModel.from_h(hash: parsed)
                 end
                 true
-              rescue ArgumentError, NameError, TypeError, IndexError, FrozenError => e
-                raise e
-              rescue StandardError => e
-                error = StandardError.new('Unable to restore private attachment')
+              rescue IOError, SystemCallError, Timeout::Error, Sequel::Error => e
+                error = IOError.new('Unable to restore private attachment')
                 frames = e.backtrace_locations || caller_locations(0, 8)
                 error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
                 handle_exception(error, level: :warn, operation: :restore_attachment, source_class: e.class.name)

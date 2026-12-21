@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'legion/extensions/agentic/social/helpers/policy'
+require 'legion/extensions/agentic/social/helpers/settings_validation'
+require 'legion/extensions/agentic/social/theory_of_mind/helpers/constants'
 
 module Legion
   module Extensions
@@ -63,11 +64,11 @@ module Legion
               end
 
               def strongest_desire
-                @desires.max_by { |d| Constants::DESIRE_PRIORITIES[d[:priority]] || 0 }
+                @desires.max_by { |d| Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Constants::DESIRE_PRIORITIES[d[:priority]] || 0 }
               end
 
               def most_likely_intention
-                @intentions.max_by { |i| Constants::INTENTION_CONFIDENCE_LEVELS[i[:confidence]] || 0 }
+                @intentions.max_by { |i| Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Constants::INTENTION_CONFIDENCE_LEVELS[i[:confidence]] || 0 }
               end
 
               def false_beliefs(known_truths)
@@ -91,7 +92,9 @@ module Legion
                         when :incorrect         then 0.0
                         else return
                         end
-                alpha = Legion::Extensions::Agentic::Social::Helpers::Policy.theory_of_mind[:prediction_alpha]
+                policy = Legion::Extensions::Agentic::Social.settings[:theory_of_mind]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.theory_of_mind!(policy: policy)
+                alpha = policy[:prediction_alpha]
                 @prediction_accuracy = (@prediction_accuracy * (1.0 - alpha)) + (score * alpha)
                 @interaction_count += 1
                 touch
@@ -99,8 +102,8 @@ module Legion
 
               def decay_beliefs
                 @beliefs.each do |domain, belief|
-                  belief[:confidence] -= Constants::BELIEF_DECAY_RATE
-                  @beliefs.delete(domain) if belief[:confidence] < Constants::CONFIDENCE_THRESHOLD
+                  belief[:confidence] -= Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Constants::BELIEF_DECAY_RATE
+                  @beliefs.delete(domain) if belief[:confidence] < Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Constants::CONFIDENCE_THRESHOLD
                 end
               end
 
@@ -148,23 +151,24 @@ module Legion
               end
 
               def trim_beliefs
-                return if @beliefs.size <= Constants::MAX_BELIEFS_PER_AGENT
+                excess = @beliefs.size - Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Constants::MAX_BELIEFS_PER_AGENT
+                return unless excess.positive?
 
-                sorted = @beliefs.sort_by { |_, b| b[:confidence] }
-                sorted.first(@beliefs.size - Constants::MAX_BELIEFS_PER_AGENT).each { |domain, _| @beliefs.delete(domain) } # rubocop:disable Style/HashEachMethods
+                weakest = @beliefs.keys.min_by(excess) { |key| @beliefs[key][:confidence] }
+                weakest.each { |key| @beliefs.delete(key) }
               end
 
               def trim_desires
-                return if @desires.size <= Constants::MAX_DESIRES_PER_AGENT
+                return if @desires.size <= Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Constants::MAX_DESIRES_PER_AGENT
 
-                @desires.sort_by! { |d| -(Constants::DESIRE_PRIORITIES[d[:priority]] || 0) }
-                @desires.slice!(Constants::MAX_DESIRES_PER_AGENT..)
+                @desires.sort_by! { |d| -(Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Constants::DESIRE_PRIORITIES[d[:priority]] || 0) }
+                @desires.slice!(Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Constants::MAX_DESIRES_PER_AGENT..)
               end
 
               def trim_intentions
-                return if @intentions.size <= Constants::MAX_INTENTIONS_PER_AGENT
+                return if @intentions.size <= Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Constants::MAX_INTENTIONS_PER_AGENT
 
-                @intentions.shift(@intentions.size - Constants::MAX_INTENTIONS_PER_AGENT)
+                @intentions.shift(@intentions.size - Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Constants::MAX_INTENTIONS_PER_AGENT)
               end
             end
           end

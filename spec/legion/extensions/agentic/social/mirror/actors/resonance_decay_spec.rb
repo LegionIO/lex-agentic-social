@@ -1,20 +1,6 @@
 # frozen_string_literal: true
 
-# Stub the framework actor base class since legionio gem is not available in test
-unless defined?(Legion::Extensions::Actors::Every)
-  module Legion
-    module Extensions
-      module Actors
-        class Every # rubocop:disable Lint/EmptyClass
-        end
-      end
-    end
-  end
-end
-
-# Intercept the require in the actor file so it doesn't fail
-$LOADED_FEATURES << 'legion/extensions/actors/every' unless $LOADED_FEATURES.include?('legion/extensions/actors/every')
-
+require 'spec_helper'
 require 'legion/extensions/agentic/social/mirror/actors/resonance_decay'
 
 RSpec.describe Legion::Extensions::Agentic::Social::Mirror::Actor::ResonanceDecay do
@@ -26,10 +12,9 @@ RSpec.describe Legion::Extensions::Agentic::Social::Mirror::Actor::ResonanceDeca
     end
 
     it 'decays a hosted simulation without changing a client session' do
-      observe = Legion::Extensions::Agentic::Social::Mirror::Runners::Observe.dup
-      simulate = Legion::Extensions::Agentic::Social::Mirror::Runners::Simulate.dup
-      target = actor.runner_class.dup
-      [observe, simulate, target].each { |runner| runner.extend(runner) }
+      observe = Legion::Extensions::Agentic::Social::Mirror::Runners::Observe
+      simulate = Legion::Extensions::Agentic::Social::Mirror::Runners::Simulate
+      target = actor.runner_class
       client = Legion::Extensions::Agentic::Social::Mirror::Client.new
       event = observe.observe_action(agent_id: 'scheduled', action_type: :communication)
       expect(simulate.simulate_action(event_id: event.dig(:event, :id))[:success]).to be(true)

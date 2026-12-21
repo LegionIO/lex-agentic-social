@@ -4,8 +4,11 @@ require 'legion/logging'
 require 'legion/json'
 require 'legion/data/helper'
 require 'legion/data/local'
-require 'legion/extensions/agentic/social/helpers/policy'
+require 'legion/extensions/agentic/social/helpers/settings_validation'
 require 'legion/extensions/agentic/social/consent/helpers/tiers'
+
+# Clients can be loaded directly, before the host discovers the full gem.
+Legion::Data::Local.register_migrations(name: :consent, path: File.expand_path('../local_migrations', __dir__))
 
 module Legion
   module Extensions
@@ -34,7 +37,9 @@ module Legion
               def change_tier(domain:, tier:, **)
                 return unless Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers.valid_tier?(tier: tier)
 
-                limit = Legion::Extensions::Agentic::Social::Helpers::Policy.consent[:history_limit]
+                policy = Legion::Extensions::Agentic::Social.settings[:consent]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.consent!(policy: policy)
+                limit = policy[:history_limit]
                 ensure_domain(domain)
                 entry = @domains[domain]
                 old_tier = entry[:tier]
@@ -48,7 +53,7 @@ module Legion
                 entry[:last_changed_at] = Time.now.utc
                 entry[:history] << { from: old_tier, to: tier, at: Time.now.utc }
                 entry[:history].shift while entry[:history].size > limit
-                persist!
+                save_to_local(domain: domain)
               end
 
               def record_outcome(domain:, success:, **)
@@ -60,7 +65,7 @@ module Legion
                 else
                   entry[:failure_count] += 1
                 end
-                persist!
+                save_to_local(domain: domain)
               end
 
               def success_rate(domain:, **)
@@ -71,11 +76,14 @@ module Legion
               end
 
               def eligible_for_change?(domain:, **)
-                eligible?(domain: domain, policy: Legion::Extensions::Agentic::Social::Helpers::Policy.consent)
+                policy = Legion::Extensions::Agentic::Social.settings[:consent]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.consent!(policy: policy)
+                eligible?(domain: domain, policy: policy)
               end
 
               def evaluate_promotion(domain:, **)
-                policy = Legion::Extensions::Agentic::Social::Helpers::Policy.consent
+                policy = Legion::Extensions::Agentic::Social.settings[:consent]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.consent!(policy: policy)
                 return :ineligible unless eligible?(domain: domain, policy: policy)
 
                 rate = success_rate(domain: domain)
@@ -108,14 +116,16 @@ module Legion
               end
 
               def request_approval(domain:, proposed_tier:, requested_by: 'system', **)
-                timeout = Legion::Extensions::Agentic::Social::Helpers::Policy.consent[:approval_timeout_seconds]
+                policy = Legion::Extensions::Agentic::Social.settings[:consent]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.consent!(policy: policy)
+                timeout = policy[:approval_timeout_seconds]
                 ensure_domain(domain)
                 entry = @domains[domain]
                 entry[:pending_tier] = proposed_tier
                 entry[:pending_since] = Time.now
                 entry[:pending_timeout] = timeout
                 entry[:pending_requested_by] = requested_by
-                persist!
+                save_to_local(domain: domain)
                 entry
               end
 
@@ -127,7 +137,7 @@ module Legion
                 entry[:pending_since] = nil
                 entry[:pending_timeout] = nil
                 entry[:pending_requested_by] = nil
-                persist!
+                save_to_local(domain: domain)
                 entry
               end
 
@@ -146,14 +156,16 @@ module Legion
                 lifetime = entry[:pending_timeout]
                 return true unless lifetime
 
-                Time.now - entry[:pending_since] > [lifetime, timeout].compact.min
+                Time.now - entry[:pending_since] >= [lifetime, timeout].compact.min
               end
 
-              def save_to_local(**)
+              def save_to_local(domain: nil, **)
                 return unless local_data_connected?
 
-                dataset = local_data_connection[:consent_domains]
-                @domains.each do |domain_key, entry|
+                require 'legion/extensions/agentic/social/consent/models/consent_domain'
+                records = Legion::Data::Model::Local::Social::ConsentDomain.on(database: local_data_connection)
+                changes = domain.nil? ? @domains : @domains.slice(domain)
+                changes.each do |domain_key, entry|
                   row = {
                     domain_key:      domain_key,
                     tier:            entry[:tier].to_s,
@@ -163,12 +175,7 @@ module Legion
                     last_changed_at: entry[:last_changed_at],
                     history:         Legion::JSON.dump(entry[:history].map { |h| h.transform_values(&:to_s) })
                   }
-                  existing = dataset.where(domain_key: domain_key).first
-                  if existing
-                    dataset.where(domain_key: domain_key).update(row.except(:domain_key))
-                  else
-                    dataset.insert(row)
-                  end
+                  records.insert_conflict(target: :domain_key, update: row.except(:domain_key)).insert(row)
                 end
               rescue Sequel::Error => e
                 error = Sequel::Error.new('Unable to save consent')
@@ -181,7 +188,8 @@ module Legion
               def load_from_local(**)
                 return unless local_data_connected?
 
-                local_data_connection[:consent_domains].each do |row|
+                require 'legion/extensions/agentic/social/consent/models/consent_domain'
+                Legion::Data::Model::Local::Social::ConsentDomain.on(database: local_data_connection).each do |row|
                   key = row[:domain_key]
                   history = restore_history(row[:history])
 
@@ -251,10 +259,6 @@ module Legion
                   pending_timeout:      nil,
                   pending_requested_by: nil
                 }
-              end
-
-              def persist!
-                save_to_local
               end
 
               def success_rate_from(entry)

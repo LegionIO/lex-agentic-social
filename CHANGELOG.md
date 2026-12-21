@@ -3,13 +3,20 @@
 ## [0.2.3] - 2026-12-18
 
 ### Fixed
+- Restore reputation through the framework JSON decoder and skip malformed scores. Report an unknown consent domain without creating it, and expire approval requests at their original deadline.
+- Load Social defaults in standalone and hosted use. Apply profile overrides and reloads consistently across nested runners and clients.
+- Persist consent through the Social local model. Check installed extensions against the registered extension names and report scanner failures through the framework.
+- Make scheduled governance scans callable through the normal runner. Standalone governance checks and Mirror simulations now have logging without a running host.
+- Read conflict and moral reasoning responses from the host’s inference envelope. Submit each prompt once and report provider errors through the native exception helper.
 - Run scheduled resonance decay on the Resonance runner. Hosted Mirror runners share observations and simulations so the timer decays their state. Each standalone client retains its own engine.
 
 ### Dependencies
+- Require `legion-data` 1.11.12 or later for connection-scoped SQLite models and the shared extension registry. Declare the matching Sequel dependency directly for the local model.
 - Require `legion-logging` 1.5.0 or later for native exception reporting in standalone and hosted use.
 - Require `legion-settings` 1.4.5 or later for nested extension settings and partial defaults.
 
 ### Added
+- Restore validated calibration weights, baselines and history together under the owning store’s lock.
 - Configure clarification timing and evidence, calibration and receipt limits, consent recommendations, trust, bond health and prediction scoring under `extensions.agentic.social`. Preserve existing defaults, fixed replay protection, pending approval deadlines and private snapshot formats.
 - Evaluate optional clarification inside a current partner conversation using relevant uncertainty, verified owner scope, explicit opt-in and prior reactions. Respect withdrawal and suppress repeated or unwanted prompts. The evaluator never sends a message or grants an action.
 

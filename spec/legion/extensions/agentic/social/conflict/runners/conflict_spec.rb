@@ -99,16 +99,13 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Runners::Conflict 
     end
 
     context 'with LLM available' do
-      let(:fake_chat) { double }
       let(:fake_analysis_response) do
-        double(content: "RECOMMENDATION: escalate\nANALYSIS: The conflict has stalled and needs governance intervention.")
+        double(message: { content: "RECOMMENDATION: escalate\nANALYSIS: The conflict has stalled and needs governance intervention." })
       end
 
       before do
-        stub_const('Legion::LLM', double(respond_to?: true, started?: true))
-        allow(Legion::LLM).to receive(:chat).and_return(fake_chat)
-        allow(fake_chat).to receive(:with_instructions)
-        allow(fake_chat).to receive(:ask).and_return(fake_analysis_response)
+        stub_const('Legion::LLM', double(started?: true))
+        allow(Legion::LLM).to receive(:chat).and_return(fake_analysis_response)
       end
 
       it 'includes LLM analysis in the stale system exchange message' do
@@ -128,19 +125,16 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Runners::Conflict 
   end
 
   describe '#resolve_conflict with LLM' do
-    let(:fake_chat) { double }
     let(:fake_resolution_response) do
-      double(content: <<~TEXT)
+      double(message: { content: <<~TEXT })
         OUTCOME: resolved
         NOTES: Both parties reached a compromise after reviewing the evidence. Next steps include documenting the outcome and monitoring for recurrence.
       TEXT
     end
 
     before do
-      stub_const('Legion::LLM', double(respond_to?: true, started?: true))
-      allow(Legion::LLM).to receive(:chat).and_return(fake_chat)
-      allow(fake_chat).to receive(:with_instructions)
-      allow(fake_chat).to receive(:ask).and_return(fake_resolution_response)
+      stub_const('Legion::LLM', double(started?: true))
+      allow(Legion::LLM).to receive(:chat).and_return(fake_resolution_response)
     end
 
     it 'uses LLM-generated notes when no resolution_notes provided' do

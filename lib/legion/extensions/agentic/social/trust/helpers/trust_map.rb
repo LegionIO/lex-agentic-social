@@ -3,7 +3,7 @@
 require 'time'
 require 'legion/json'
 require 'legion/logging'
-require 'legion/extensions/agentic/social/helpers/policy'
+require 'legion/extensions/agentic/social/helpers/settings_validation'
 require 'legion/extensions/agentic/social/snapshot_subject'
 require 'legion/extensions/agentic/social/trust/helpers/trust_model'
 
@@ -44,7 +44,8 @@ module Legion
               end
 
               def record_interaction(agent_id:, positive:, domain: :general, partner_identity: nil, **)
-                policy = Legion::Extensions::Agentic::Social::Helpers::Policy.trust
+                policy = Legion::Extensions::Agentic::Social.settings[:trust]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.trust!(policy: policy)
                 entry = ensure_entry(agent_id: agent_id, domain: domain, partner_identity: partner_identity)
                 entry[:interaction_count] += 1
                 entry[:last_interaction] = Time.now.utc
@@ -79,7 +80,10 @@ module Legion
               end
 
               def reinforce_dimension(agent_id:, dimension:, domain: :general, partner_identity: nil,
-                                      amount: Legion::Extensions::Agentic::Social::Helpers::Policy.trust[:reinforcement], **)
+                                      amount: nil, **)
+                policy = Legion::Extensions::Agentic::Social.settings[:trust]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.trust!(policy: policy)
+                amount = policy[:reinforcement] if amount.nil?
                 entry = ensure_entry(agent_id: agent_id, domain: domain, partner_identity: partner_identity)
                 return unless Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_DIMENSIONS.include?(dimension)
 
@@ -90,7 +94,9 @@ module Legion
               end
 
               def decay_all(**)
-                rate = Legion::Extensions::Agentic::Social::Helpers::Policy.trust[:decay_rate]
+                policy = Legion::Extensions::Agentic::Social.settings[:trust]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.trust!(policy: policy)
+                rate = policy[:decay_rate]
                 decayed = 0
                 @entries.each_value do |entry|
                   Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::TRUST_DIMENSIONS.each do |dim|
@@ -105,7 +111,10 @@ module Legion
               end
 
               def trusted_agents(domain: :general, partner_identity: nil,
-                                 min_trust: Legion::Extensions::Agentic::Social::Helpers::Policy.trust[:consider_threshold], **)
+                                 min_trust: nil, **)
+                policy = Legion::Extensions::Agentic::Social.settings[:trust]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.trust!(policy: policy)
+                min_trust = policy[:consider_threshold] if min_trust.nil?
                 selected = @entries.filter_map do |(owner, _agent, _domain), entry|
                   next unless owner == partner_identity&.to_s
 
@@ -115,7 +124,9 @@ module Legion
               end
 
               def delegatable_agents(domain: :general, partner_identity: nil, **)
-                threshold = Legion::Extensions::Agentic::Social::Helpers::Policy.trust[:delegate_threshold]
+                policy = Legion::Extensions::Agentic::Social.settings[:trust]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.trust!(policy: policy)
+                threshold = policy[:delegate_threshold]
                 trusted_agents(domain: domain, min_trust: threshold, partner_identity: partner_identity)
               end
 

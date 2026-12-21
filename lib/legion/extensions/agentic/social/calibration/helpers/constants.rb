@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/extensions/agentic/social/helpers/policy'
+require 'legion/extensions/agentic/social/helpers/settings_validation'
 
 module Legion
   module Extensions
@@ -36,7 +36,9 @@ module Legion
               end
 
               def suppress?(score:, **)
-                score < Legion::Extensions::Agentic::Social::Helpers::Policy.calibration[:suppression_threshold]
+                policy = Legion::Extensions::Agentic::Social.settings[:calibration]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.calibration!(policy: policy)
+                score < policy[:suppression_threshold]
               end
             end
           end

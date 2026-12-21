@@ -131,7 +131,7 @@ module Legion
 
                 pending_tier = map.domains[domain][:pending_tier]
                 old_tier = map.tier(domain: domain)
-                map.clear_pending!(domain: domain)
+                # Changing tier also consumes the pending request, after validating settings.
                 map.change_tier(domain: domain, tier: pending_tier)
 
                 if defined?(Legion::Events)
@@ -209,13 +209,14 @@ module Legion
 
               def consent_status(domain: nil, **)
                 if domain
-                  entry = consent_map.domains[domain]
-                  log.debug "[consent] status: domain=#{domain} tier=#{entry[:tier]} total=#{entry[:total_actions]}"
+                  tier = consent_map.tier(domain: domain)
+                  total = consent_map.domains.dig(domain, :total_actions).to_i
+                  log.debug "[consent] status: domain=#{domain} tier=#{tier} total=#{total}"
                   {
                     domain:       domain,
-                    tier:         entry[:tier],
+                    tier:         tier,
                     success_rate: consent_map.success_rate(domain: domain),
-                    total:        entry[:total_actions],
+                    total:        total,
                     eligible:     consent_map.eligible_for_change?(domain: domain)
                   }
                 else

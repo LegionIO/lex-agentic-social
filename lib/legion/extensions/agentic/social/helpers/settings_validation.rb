@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-require 'legion/settings'
-require 'legion/settings/helper'
-require 'legion/settings/deep_merge'
 require 'legion/extensions/agentic/social/settings'
 
 module Legion
@@ -10,14 +7,11 @@ module Legion
     module Agentic
       module Social
         module Helpers
-          # Validate one operation's settings before it mutates any state.
-          # The Helpers namespace resolves to extensions.agentic.social even
-          # when the standalone client runs before the host installs defaults.
-          module Policy
-            extend Legion::Settings::Helper
+          # Validation never reads, modifies or supplies settings.
+          module SettingsValidation
+            def self.initiative!(policy:, **)
+              raise ArgumentError, 'initiative must be a hash' unless policy.is_a?(Hash)
 
-            def self.initiative(**)
-              policy = section(name: :initiative)
               fractions!(values: policy, keys: %i[min_relevance min_confidence settled_confidence])
               raise ArgumentError, 'min_confidence must be below settled_confidence' unless policy[:min_confidence] < policy[:settled_confidence]
 
@@ -29,53 +23,55 @@ module Legion
               raise ArgumentError, 'cooldown_days must be a hash' unless days.is_a?(Hash)
 
               %i[unrelated asked dismissed corrected].each { |key| count!(values: days, key: key) }
-              policy
+              nil
             end
 
-            def self.calibration(**)
-              policy = section(name: :calibration)
-              limits = Legion::Extensions::Agentic::Social.default_settings[:calibration]
-              %i[max_feedback_bytes history_limit max_advisories advisory_ttl_seconds].each do |key|
-                count!(values: policy, key: key, maximum: limits[key])
-              end
+            def self.calibration!(policy:, **)
+              raise ArgumentError, 'calibration must be a hash' unless policy.is_a?(Hash)
+
+              count!(values: policy, key: :max_feedback_bytes, maximum: Legion::Extensions::Agentic::Social::FEEDBACK_BYTE_CAPACITY)
+              count!(values: policy, key: :history_limit, maximum: Legion::Extensions::Agentic::Social::CALIBRATION_HISTORY_CAPACITY)
+              count!(values: policy, key: :max_advisories, maximum: Legion::Extensions::Agentic::Social::ADVISORY_CAPACITY)
+              count!(values: policy, key: :advisory_ttl_seconds, maximum: Legion::Extensions::Agentic::Social::REPLAY_WINDOW_SECONDS)
               fractions!(values: policy, keys: %i[feedback_strength delivered_confidence learning_rate suppression_threshold baseline_rate min_confidence])
               raise ArgumentError, 'feedback_strength must be positive' unless policy[:feedback_strength].positive?
 
               phrases = policy[:ignored_phrases]
-              unless phrases.is_a?(Array) && phrases.all? { |text| phrase?(text: text, limit: limits[:max_feedback_bytes]) }
+              unless phrases.is_a?(Array) && phrases.all? { |text| phrase?(text: text) }
                 raise ArgumentError, 'ignored_phrases must contain short, nonblank text'
               end
 
-              policy[:ignored_phrases] = phrases.map(&:dup)
               validate_legacy!(policy: policy)
-              policy
+              nil
             end
 
-            def self.consent(**)
-              policy = section(name: :consent)
-              limits = Legion::Extensions::Agentic::Social.default_settings[:consent]
-              count!(values: policy, key: :approval_timeout_seconds, maximum: limits[:approval_timeout_seconds])
-              count!(values: policy, key: :history_limit, maximum: limits[:history_limit])
+            def self.consent!(policy:, **)
+              raise ArgumentError, 'consent must be a hash' unless policy.is_a?(Hash)
+
+              count!(values: policy, key: :approval_timeout_seconds, maximum: Legion::Extensions::Agentic::Social::APPROVAL_TIMEOUT_CEILING)
+              count!(values: policy, key: :history_limit, maximum: Legion::Extensions::Agentic::Social::CONSENT_HISTORY_CAPACITY)
               count!(values: policy, key: :cooldown_seconds)
               count!(values: policy, key: :min_actions)
               fractions!(values: policy, keys: %i[promotion_threshold demotion_threshold])
               raise ArgumentError, 'demotion_threshold must be below promotion_threshold' unless policy[:demotion_threshold] < policy[:promotion_threshold]
 
-              policy
+              nil
             end
 
-            def self.trust(**)
-              policy = section(name: :trust)
+            def self.trust!(policy:, **)
+              raise ArgumentError, 'trust must be a hash' unless policy.is_a?(Hash)
+
               fractions!(values: policy, keys: %i[initial_trust consider_threshold delegate_threshold decay_rate reinforcement penalty])
               unless policy[:delegate_threshold] > [policy[:initial_trust], policy[:consider_threshold]].max
                 raise ArgumentError, 'delegate_threshold must exceed initial_trust and consider_threshold'
               end
 
-              policy
+              nil
             end
 
-            def self.attachment(**)
-              policy = section(name: :attachment)
+            def self.attachment!(policy:, **)
+              raise ArgumentError, 'attachment must be a hash' unless policy.is_a?(Hash)
+
               multiplier = policy[:absence_gap_multiplier]
               raise ArgumentError, 'absence_gap_multiplier must be finite and positive' unless positive?(value: multiplier)
 
@@ -84,25 +80,15 @@ module Legion
               fractions!(values: weights, keys: keys)
               raise ArgumentError, 'health_weights must sum to one' unless (weights.values_at(*keys).sum - 1).abs <= Float::EPSILON
 
-              policy
+              nil
             end
 
-            def self.theory_of_mind(**)
-              policy = section(name: :theory_of_mind)
+            def self.theory_of_mind!(policy:, **)
+              raise ArgumentError, 'theory_of_mind must be a hash' unless policy.is_a?(Hash)
+
               fractions!(values: policy, keys: %i[prediction_alpha observation_confidence])
-              count!(values: policy, key: :prediction_history, maximum: Legion::Extensions::Agentic::Social.default_settings[:theory_of_mind][:prediction_history])
-              policy
-            end
-
-            def self.section(name:, **)
-              root = settings
-              raise ArgumentError, 'extensions.agentic.social must be a hash' unless root.is_a?(Hash)
-
-              overrides = root.fetch(name, {})
-              raise ArgumentError, "#{name} must be a hash" unless overrides.is_a?(Hash)
-
-              defaults = Legion::Extensions::Agentic::Social.default_settings.fetch(name)
-              Legion::Settings::DeepMerge.merge_defaults(defaults: defaults, settings: overrides)
+              count!(values: policy, key: :prediction_history, maximum: Legion::Extensions::Agentic::Social::PREDICTION_HISTORY_CAPACITY)
+              nil
             end
 
             def self.validate_legacy!(policy:, **)
@@ -116,8 +102,8 @@ module Legion
               fractions!(values: policy[:legacy_weights], keys: %i[response_latency message_length direct_address continuation])
             end
 
-            def self.phrase?(text:, limit:, **)
-              text.is_a?(String) && text.bytesize <= limit && text.valid_encoding? &&
+            def self.phrase?(text:, **)
+              text.is_a?(String) && text.bytesize <= Legion::Extensions::Agentic::Social::FEEDBACK_BYTE_CAPACITY && text.valid_encoding? &&
                 [Encoding::UTF_8, Encoding::US_ASCII].include?(text.encoding) && !text.strip.empty?
             end
 
@@ -143,7 +129,7 @@ module Legion
               raise ArgumentError, "#{key} must be a positive integer#{" no greater than #{maximum}" if maximum}"
             end
 
-            private_class_method :section, :validate_legacy!, :phrase?, :positive?, :fractions!, :count!
+            private_class_method :validate_legacy!, :phrase?, :positive?, :fractions!, :count!
           end
         end
       end

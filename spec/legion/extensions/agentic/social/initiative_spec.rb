@@ -101,30 +101,30 @@ RSpec.describe Legion::Extensions::Agentic::Social::Initiative do
   it 'applies partial settings without relaxing explicit opt-in, withdrawal or refusal' do
     policy = { min_relevance: 0.7, min_evidence: 2, min_confidence: 0.5, settled_confidence: 0.7,
                cooldown_days: { unrelated: 2, asked: 3, dismissed: 5 } }
-    allow(Legion::Settings).to receive(:[]).and_call_original
-    allow(Legion::Settings).to receive(:[]).with(:extensions).and_return({ agentic: { social: { initiative: policy } } })
-    row = candidate.merge(relevance: 0.7, evidence_count: 2, evidence_ids: [digest(value: 'one'), digest(value: 'two')])
-    expect(evaluate).to include(reason: :insufficient_evidence)
-    expect(evaluate(hypothesis: row, enabled: false)).to include(reason: :disabled)
-    expect(evaluate(hypothesis: row, history: [{ event: 'withdrawn', at: 0 }])).to include(reason: :withdrawn)
-    expect(evaluate(hypothesis: row, history: [event(name: 'unwanted')])).to include(reason: :declined)
-    expect(evaluate(hypothesis: row.merge(confidence: 0.4))).to include(reason: :insufficient_evidence)
-    expect(evaluate(hypothesis: row.merge(confidence: 0.7))).to include(reason: :not_uncertain)
-    expect(evaluate(hypothesis: row)).to include(eligible: true)
-    unrelated = event(name: 'asked', domain: digest(value: 'other domain'), id: digest(value: 'other'))
-    expect(evaluate(hypothesis: row, history: [unrelated])).to include(retry_at: now + (2 * 86_400))
-    expect(evaluate(hypothesis: row, history: [event(name: 'asked')])).to include(retry_at: now + (3 * 86_400))
-    expect(evaluate(hypothesis: row, history: [event(name: 'dismissed')])).to include(reason: :dismissed, retry_at: now + (5 * 86_400))
-    expect(evaluate(hypothesis: row, history: [event(name: 'corrected')])).to include(reason: :corrected, retry_at: now + (30 * 86_400))
+    Legion::Settings.with_overlay(extensions: { agentic: { social: { initiative: policy } } }) do
+      row = candidate.merge(relevance: 0.7, evidence_count: 2, evidence_ids: [digest(value: 'one'), digest(value: 'two')])
+      expect(evaluate).to include(reason: :insufficient_evidence)
+      expect(evaluate(hypothesis: row, enabled: false)).to include(reason: :disabled)
+      expect(evaluate(hypothesis: row, history: [{ event: 'withdrawn', at: 0 }])).to include(reason: :withdrawn)
+      expect(evaluate(hypothesis: row, history: [event(name: 'unwanted')])).to include(reason: :declined)
+      expect(evaluate(hypothesis: row.merge(confidence: 0.4))).to include(reason: :insufficient_evidence)
+      expect(evaluate(hypothesis: row.merge(confidence: 0.7))).to include(reason: :not_uncertain)
+      expect(evaluate(hypothesis: row)).to include(eligible: true)
+      unrelated = event(name: 'asked', domain: digest(value: 'other domain'), id: digest(value: 'other'))
+      expect(evaluate(hypothesis: row, history: [unrelated])).to include(retry_at: now + (2 * 86_400))
+      expect(evaluate(hypothesis: row, history: [event(name: 'asked')])).to include(retry_at: now + (3 * 86_400))
+      expect(evaluate(hypothesis: row, history: [event(name: 'dismissed')])).to include(reason: :dismissed, retry_at: now + (5 * 86_400))
+      expect(evaluate(hypothesis: row, history: [event(name: 'corrected')])).to include(reason: :corrected, retry_at: now + (30 * 86_400))
+    end
   end
 
   it 'can disable exceptions to the settled confidence ceiling' do
     policy = { confirm_single_inference: false, confirm_conflicts: false }
-    allow(Legion::Settings).to receive(:[]).and_call_original
-    allow(Legion::Settings).to receive(:[]).with(:extensions).and_return({ agentic: { social: { initiative: policy } } })
-    high = candidate.merge(confidence: 0.99)
-    expect(evaluate(hypothesis: high)).to include(reason: :not_uncertain)
-    expect(evaluate(hypothesis: high.merge(reason: 'conflicting_values'))).to include(reason: :not_uncertain)
+    Legion::Settings.with_overlay(extensions: { agentic: { social: { initiative: policy } } }) do
+      high = candidate.merge(confidence: 0.99)
+      expect(evaluate(hypothesis: high)).to include(reason: :not_uncertain)
+      expect(evaluate(hypothesis: high.merge(reason: 'conflicting_values'))).to include(reason: :not_uncertain)
+    end
   end
 
   it 'rejects future, oversized and foreign history instead of discarding inconvenient restrictions' do

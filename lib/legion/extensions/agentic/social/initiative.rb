@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/extensions/agentic/social/helpers/policy'
+require 'legion/extensions/agentic/social/helpers/settings_validation'
 
 module Legion
   module Extensions
@@ -26,7 +26,8 @@ module Legion
             return decision(reason: :withdrawn) if withdrawn?(history: history)
             return decision(reason: :invalid) unless valid_hypothesis?(row: hypothesis)
 
-            policy = Legion::Extensions::Agentic::Social::Helpers::Policy.initiative
+            policy = Legion::Extensions::Agentic::Social.settings[:initiative]
+            Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.initiative!(policy: policy)
             delay = cooldown(history: history, hypothesis: hypothesis, now: now, days: policy[:cooldown_days])
             return delay if delay
             return decision(reason: :irrelevant) if hypothesis[:relevance] < policy[:min_relevance]

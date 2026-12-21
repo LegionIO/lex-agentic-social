@@ -3,9 +3,11 @@
 require 'time'
 require 'legion/json'
 require 'legion/logging'
-require 'legion/extensions/agentic/social/helpers/policy'
+require 'legion/extensions/agentic/social/helpers/settings_validation'
 require 'legion/extensions/agentic/social/snapshot_subject'
 require 'securerandom'
+require 'legion/extensions/agentic/social/theory_of_mind/helpers/constants'
+require 'legion/extensions/agentic/social/theory_of_mind/helpers/agent_model'
 
 module Legion
   module Extensions
@@ -66,7 +68,7 @@ module Legion
               end
 
               def model_for(agent_id)
-                @agent_models[agent_id] ||= AgentModel.new(agent_id)
+                @agent_models[agent_id] ||= Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::AgentModel.new(agent_id)
                 trim_models
                 @agent_models[agent_id]
               end
@@ -107,7 +109,9 @@ module Legion
                   interactions_seen:  model.interaction_count
                 }
 
-                limit = Legion::Extensions::Agentic::Social::Helpers::Policy.theory_of_mind[:prediction_history]
+                policy = Legion::Extensions::Agentic::Social.settings[:theory_of_mind]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.theory_of_mind!(policy: policy)
+                limit = policy[:prediction_history]
                 @prediction_mutex.synchronize do
                   @prediction_log << prediction.merge(predicted_at: Time.now.utc)
                   @prediction_log.shift while @prediction_log.size > limit
@@ -229,10 +233,11 @@ module Legion
               end
 
               def trim_models
-                return if @agent_models.size <= Constants::MAX_AGENT_MODELS
+                excess = @agent_models.size - Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Constants::MAX_AGENT_MODELS
+                return unless excess.positive?
 
-                oldest = @agent_models.sort_by { |_, m| m.updated_at }
-                oldest.first(@agent_models.size - Constants::MAX_AGENT_MODELS).each { |id, _| @agent_models.delete(id) } # rubocop:disable Style/HashEachMethods
+                oldest = @agent_models.keys.min_by(excess) { |key| @agent_models[key].updated_at }
+                oldest.each { |key| @agent_models.delete(key) }
               end
 
               def serialize_beliefs(beliefs)

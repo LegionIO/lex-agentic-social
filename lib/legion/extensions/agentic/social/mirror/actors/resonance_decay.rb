@@ -25,6 +25,8 @@ module Legion
                 false
               end
 
+              # Decay only adjusts the hosted in-memory engine. It has no
+              # downstream task or subtask to publish.
               def use_runner?
                 false
               end

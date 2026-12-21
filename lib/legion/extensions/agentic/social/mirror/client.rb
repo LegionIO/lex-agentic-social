@@ -14,12 +14,12 @@ module Legion
       module Social
         module Mirror
           class Client
-            include Runners::Observe
-            include Runners::Simulate
-            include Runners::Resonance
+            include Legion::Extensions::Agentic::Social::Mirror::Runners::Observe
+            include Legion::Extensions::Agentic::Social::Mirror::Runners::Simulate
+            include Legion::Extensions::Agentic::Social::Mirror::Runners::Resonance
 
             def initialize(**)
-              @mirror_engine = Helpers::MirrorEngine.new
+              @mirror_engine = Legion::Extensions::Agentic::Social::Mirror::Helpers::MirrorEngine.new
             end
 
             private

@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 require 'legion/logging'
-require 'legion/extensions/agentic/social/helpers/policy'
+require 'legion/extensions/agentic/social/theory_of_mind/helpers/mental_state_tracker'
+require 'legion/extensions/agentic/social/helpers/settings_validation'
 
 module Legion
   module Extensions
@@ -100,7 +101,7 @@ module Legion
               private
 
               def tracker
-                @tracker ||= Helpers::MentalStateTracker.new
+                @tracker ||= Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::MentalStateTracker.new
               end
 
               def apply_belief_observation(agent_id, obs)
@@ -143,12 +144,14 @@ module Legion
               end
 
               def build_communication_belief(agent_id, obs)
+                policy = Legion::Extensions::Agentic::Social.settings[:theory_of_mind]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.theory_of_mind!(policy: policy)
                 channel = obs[:channel] || :unknown
                 tracker.update_belief(
                   agent_id:   agent_id,
                   domain:     :communication,
                   content:    channel,
-                  confidence: Legion::Extensions::Agentic::Social::Helpers::Policy.theory_of_mind[:observation_confidence],
+                  confidence: policy[:observation_confidence],
                   source:     :direct_observation
                 )
               end

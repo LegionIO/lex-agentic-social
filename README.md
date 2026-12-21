@@ -102,7 +102,7 @@ Receipt and approval deadlines are set when each request arrives. Changing setti
 
 ## Actors
 
-The gem defines nine periodic actors.
+The gem defines nine periodic actors. The governance scan reads registered extension names from the shared Data model. It reports worker approval checks as unavailable if the database has no approval status column. Provider checks consult the enabled adapters registered by the optional LLM host.
 
 - `Legion::Extensions::Agentic::Social::Conflict::Actor::StaleCheck` — every 3600s, checks for stale conflicts
 - `Legion::Extensions::Agentic::Social::Consent::Actor::TierEvaluation` — every 3600s, evaluates and applies consent tiers
@@ -126,9 +126,13 @@ Older clients without an agent or delivery envelope can continue reporting a sin
 
 Use `Legion::Extensions::Agentic::Social::Calibration::Client.new(calibration_registry: registry)` to share an explicitly owned registry across clients. The registry separates agents and partners. Deduplication lasts one hour in memory. GAIA owns the durable journal.
 
+GAIA can pass a decoded, owner-scoped weight snapshot and its matching history to `Legion::Extensions::Agentic::Social::Calibration::Helpers::CalibrationStore#restore!(snapshot:, history:)`. The store validates both before applying either. A rejected or erased snapshot returns `false`.
+
 Pass the same verified `partner_identity:` to the trust map's `to_apollo_entries` and `from_apollo` methods to round-trip a single owner's private records through a private store. Owner and peer tags use digests. A deployment read ignores scoped rows, including old rows with raw partner identifiers. Trust and calibration cannot authorize an action or grant consent.
 
 ## Installation
+
+Social requires Ruby 3.4 or later and `legion-data` 1.11.12 or later. Consent registers its local migration at load time and works in memory when local data is disconnected. When connected, it stores domain state in `Legion::Data::Model::Local::Social::ConsentDomain`.
 
 ```ruby
 gem 'lex-agentic-social'

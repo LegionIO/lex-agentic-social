@@ -282,7 +282,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Attachment::Runners::Attachm
     end
 
     it 'does not infer absence without an identity' do
-      expect(host.send(:absence_exceeds_pattern?, pattern: {})).to be(false)
+      expect(host.send(:absence_exceeds_pattern?, pattern: {}, multiplier: 2.0)).to be(false)
       expect(store).not_to receive(:query)
       expect(host.reflect_on_bonds(identity: ' ')).to include(status: :unavailable, reason: :unverified_partner)
     end

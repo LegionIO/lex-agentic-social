@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/extensions/agentic/social/helpers/policy'
+require 'legion/extensions/agentic/social/helpers/settings_validation'
 
 module Legion
   module Extensions
@@ -19,7 +19,9 @@ module Legion
               module_function
 
               def new_trust_entry(agent_id:, domain: :general, **)
-                initial = Legion::Extensions::Agentic::Social::Helpers::Policy.trust[:initial_trust]
+                policy = Legion::Extensions::Agentic::Social.settings[:trust]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.trust!(policy: policy)
+                initial = policy[:initial_trust]
                 {
                   agent_id:          agent_id,
                   domain:            domain,

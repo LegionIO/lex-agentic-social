@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,13 +9,15 @@ module Legion
         module Governance
           module Runners
             module Governance
-              include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
-                                                          Legion::Extensions::Helpers.const_defined?(:Lex, false)
+              extend self
+              include Legion::Logging::Helper
 
               def create_proposal(category:, description:, proposer:, council_size: nil, **)
-                return { error: :invalid_category, valid: Helpers::Layers::PROPOSAL_CATEGORIES } unless Helpers::Layers.valid_category?(category)
+                unless Legion::Extensions::Agentic::Social::Governance::Helpers::Layers.valid_category?(category)
+                  return { error: :invalid_category, valid: Legion::Extensions::Agentic::Social::Governance::Helpers::Layers::PROPOSAL_CATEGORIES }
+                end
 
-                size = council_size || Helpers::Layers::MIN_COUNCIL_SIZE
+                size = council_size || Legion::Extensions::Agentic::Social::Governance::Helpers::Layers::MIN_COUNCIL_SIZE
                 id = proposal_store.create(category: category, description: description,
                                            proposer: proposer, council_size: size)
                 log.info "[governance] proposal created: id=#{id[0..7]} category=#{category} proposer=#{proposer} council=#{size}"
@@ -49,7 +53,7 @@ module Legion
 
               def timeout_proposals(**)
                 open  = proposal_store.open_proposals
-                timed = open.select { |p| Time.now.utc - p[:created_at] > Helpers::Layers::VOTE_TIMEOUT }
+                timed = open.select { |p| Time.now.utc - p[:created_at] > Legion::Extensions::Agentic::Social::Governance::Helpers::Layers::VOTE_TIMEOUT }
                 timed.each { |p| proposal_store.resolve_timed_out(p[:proposal_id]) }
                 timed_ids = timed.map { |p| p[:proposal_id] }
                 log.debug "[governance] vote timeout sweep: open=#{open.size} timed_out=#{timed.size}"
@@ -62,7 +66,7 @@ module Legion
               end
 
               def validate_action(layer:, action: nil, **)
-                return { error: :invalid_layer } unless Helpers::Layers.valid_layer?(layer)
+                return { error: :invalid_layer } unless Legion::Extensions::Agentic::Social::Governance::Helpers::Layers.valid_layer?(layer)
 
                 log.info "[governance] validating action=#{action} layer=#{layer}"
                 result = case layer
@@ -82,7 +86,7 @@ module Legion
               private
 
               def proposal_store
-                @proposal_store ||= Helpers::Proposal.new
+                @proposal_store ||= Legion::Extensions::Agentic::Social::Governance::Helpers::Proposal.new
               end
             end
           end

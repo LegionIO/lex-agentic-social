@@ -1,9 +1,12 @@
 # frozen_string_literal: true
 
 require 'time'
+require 'timeout'
+require 'sequel'
 require 'legion/json'
 require 'legion/logging'
 require 'legion/extensions/agentic/social/snapshot_subject'
+require 'legion/extensions/agentic/social/social/helpers/constants'
 
 module Legion
   module Extensions
@@ -53,14 +56,18 @@ module Legion
                 end
               end
 
-              def from_apollo(store:)
+              def from_apollo(store:, **)
                 result = store.query(text: 'social_graph reputation', tags: %w[social_graph reputation])
                 return false unless result[:success] && result[:results]&.any?
 
-                result[:results].each { |entry| restore_from_entry(entry) }
-                true
-              rescue StandardError => e
-                log.warn("[social_graph] from_apollo error: #{e.message}")
+                restored = false
+                result[:results].each { |entry| restored = true if restore_from_entry(entry: entry) }
+                restored
+              rescue IOError, SystemCallError, Timeout::Error, Sequel::Error => e
+                error = IOError.new('Unable to restore reputation')
+                frames = e.backtrace_locations || caller_locations(0, 8)
+                error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
+                handle_exception(error, level: :warn, operation: :restore_reputation, source_class: e.class.name)
                 false
               end
 
@@ -84,17 +91,17 @@ module Legion
 
               def update_role(group_id:, role:)
                 return nil unless @groups.key?(group_id)
-                return nil unless Constants::ROLES.include?(role)
+                return nil unless Legion::Extensions::Agentic::Social::Social::Helpers::Constants::ROLES.include?(role)
 
                 @groups[group_id][:role] = role
               end
 
               def update_reputation(agent_id:, dimension:, signal:)
-                return nil unless Constants::REPUTATION_DIMENSIONS.key?(dimension)
+                return nil unless Legion::Extensions::Agentic::Social::Social::Helpers::Constants::REPUTATION_DIMENSIONS.key?(dimension)
 
-                @reputation_scores[agent_id] ||= Constants::REPUTATION_DIMENSIONS.keys.to_h { |d| [d, 0.5] }
+                @reputation_scores[agent_id] ||= Legion::Extensions::Agentic::Social::Social::Helpers::Constants::REPUTATION_DIMENSIONS.keys.to_h { |d| [d, 0.5] }
                 current = @reputation_scores[agent_id][dimension]
-                new_score = ema(current, signal.clamp(0.0, 1.0), Constants::REPUTATION_ALPHA)
+                new_score = ema(current, signal.clamp(0.0, 1.0), Legion::Extensions::Agentic::Social::Social::Helpers::Constants::REPUTATION_ALPHA)
                 @reputation_scores[agent_id][dimension] = new_score
                 @reputation_changes << { agent_id: agent_id, dimension: dimension, score: new_score }
                 @dirty = true
@@ -106,7 +113,7 @@ module Legion
                 return nil unless scores
 
                 composite = 0.0
-                Constants::REPUTATION_DIMENSIONS.each do |dim, config|
+                Legion::Extensions::Agentic::Social::Social::Helpers::Constants::REPUTATION_DIMENSIONS.each do |dim, config|
                   composite += scores[dim] * config[:weight]
                 end
 
@@ -133,7 +140,7 @@ module Legion
                   direction: direction,
                   at:        Time.now.utc
                 }
-                @reciprocity_ledger.shift while @reciprocity_ledger.size > Constants::RECIPROCITY_WINDOW
+                @reciprocity_ledger.shift while @reciprocity_ledger.size > Legion::Extensions::Agentic::Social::Social::Helpers::Constants::RECIPROCITY_WINDOW
                 @dirty = true
               end
 
@@ -147,7 +154,7 @@ module Legion
 
               def record_violation(group_id:, type:, agent_id:)
                 return nil unless @groups.key?(group_id)
-                return nil unless Constants::NORM_VIOLATIONS.include?(type)
+                return nil unless Legion::Extensions::Agentic::Social::Social::Helpers::Constants::NORM_VIOLATIONS.include?(type)
 
                 violation = { type: type, agent_id: agent_id, at: Time.now.utc }
                 @groups[group_id][:violations] << violation
@@ -165,14 +172,14 @@ module Legion
                 return nil unless @groups.key?(group_id)
 
                 current = @groups[group_id][:cohesion]
-                @groups[group_id][:cohesion] = ema(current, signal.clamp(0.0, 1.0), Constants::REPUTATION_ALPHA)
+                @groups[group_id][:cohesion] = ema(current, signal.clamp(0.0, 1.0), Legion::Extensions::Agentic::Social::Social::Helpers::Constants::REPUTATION_ALPHA)
               end
 
               def classify_cohesion(group_id)
                 cohesion = group_cohesion(group_id)
                 return nil unless cohesion
 
-                Constants::COHESION_LEVELS.each do |level, threshold|
+                Legion::Extensions::Agentic::Social::Social::Helpers::Constants::COHESION_LEVELS.each do |level, threshold|
                   return level if cohesion >= threshold
                 end
                 :fractured
@@ -203,7 +210,7 @@ module Legion
               end
 
               def classify_standing(composite)
-                Constants::STANDING_LEVELS.each do |level, threshold|
+                Legion::Extensions::Agentic::Social::Social::Helpers::Constants::STANDING_LEVELS.each do |level, threshold|
                   return level if composite >= threshold
                 end
                 :ostracized
@@ -216,22 +223,33 @@ module Legion
 
               def trim_groups
                 oldest = @groups.keys.sort_by { |k| @groups[k][:joined_at] }
-                oldest.first([@groups.size - Constants::MAX_GROUPS, 0].max).each { |k| @groups.delete(k) }
+                oldest.first([@groups.size - Legion::Extensions::Agentic::Social::Social::Helpers::Constants::MAX_GROUPS, 0].max).each { |k| @groups.delete(k) }
               end
 
-              def restore_from_entry(entry)
-                data = Legion::JSON.parse(entry[:content])
-                agent_id = data['agent_id'] || data[:agent_id]
-                return unless agent_id
+              def valid_scores?(scores:)
+                return false if scores.empty?
 
-                scores = data['scores'] || data[:scores] || {}
-                stored = scores.transform_keys(&:to_sym)
-                @reputation_scores[agent_id] ||= Constants::REPUTATION_DIMENSIONS.keys.to_h { |d| [d, 0.5] }
-                stored.each do |dim, val|
-                  @reputation_scores[agent_id][dim] = val.to_f if Constants::REPUTATION_DIMENSIONS.key?(dim)
-                end
-              rescue StandardError => e
-                log.warn("[social_graph] restore entry failed: #{e.message}")
+                scores.values.all? { |val| val.is_a?(Numeric) && val.real? && val.finite? && val.between?(0, 1) }
+              end
+
+              def restore_from_entry(entry:)
+                return unless entry.is_a?(Hash) && entry[:content].is_a?(String)
+
+                data = Legion::JSON.load(entry[:content])
+                return unless data.is_a?(Hash) && data[:agent_id].is_a?(String) && !data[:agent_id].strip.empty?
+                return unless data[:scores].is_a?(Hash)
+
+                dimensions = Legion::Extensions::Agentic::Social::Social::Helpers::Constants::REPUTATION_DIMENSIONS
+                scores = data[:scores].slice(*dimensions.keys)
+                return unless valid_scores?(scores: scores)
+
+                @reputation_scores[data[:agent_id]] ||= dimensions.keys.to_h { |dimension| [dimension, 0.5] }
+                @reputation_scores[data[:agent_id]].merge!(scores.transform_values(&:to_f))
+              rescue Legion::JSON::ParseError => e
+                error = e.class.new('Invalid reputation snapshot')
+                frames = e.backtrace_locations || caller_locations(0, 8)
+                error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
+                handle_exception(error, level: :warn, operation: :decode_reputation)
                 nil
               end
             end

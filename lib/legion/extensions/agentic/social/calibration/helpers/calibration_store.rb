@@ -2,9 +2,11 @@
 
 require 'digest/sha2'
 require 'time'
+require 'timeout'
+require 'sequel'
 require 'legion/json'
 require 'legion/logging'
-require 'legion/extensions/agentic/social/helpers/policy'
+require 'legion/extensions/agentic/social/helpers/settings_validation'
 require 'legion/extensions/agentic/social/calibration/helpers/constants'
 require 'legion/extensions/agentic/social/calibration/feedback'
 require 'legion/extensions/agentic/social/calibration/helpers/receipts'
@@ -18,7 +20,9 @@ module Legion
             class CalibrationStore
               include Legion::Logging::Helper
 
-              attr_reader :weights, :history
+              EVENT_SCORES = %w[reaction_score confidence old_weight new_weight].freeze
+              EVENT_FIELDS = %w[reaction_score confidence old_weight new_weight delta timestamp].freeze
+              private_constant :EVENT_SCORES, :EVENT_FIELDS
 
               def initialize(identity: nil, agent_id: nil, **)
                 @identity = identity.to_s.dup.freeze unless identity.nil?
@@ -84,7 +88,8 @@ module Legion
                     return { success: true, skipped: :neutral_feedback, reaction_score: neutral, deltas: [] }
                   end
 
-                  policy = Legion::Extensions::Agentic::Social::Helpers::Policy.calibration
+                  policy = Legion::Extensions::Agentic::Social.settings[:calibration]
+                  Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.calibration!(policy: policy)
                   score = reaction_score(feedback: feedback, observation: observation, policy: policy)
                   confidence = legacy ? legacy_confidence(observation: observation, policy: policy) : policy[:delivered_confidence]
                   deltas = receipt[:types].map do |type|
@@ -101,6 +106,12 @@ module Legion
                 @mutex.synchronize { @weights.dup }
               end
 
+              alias weights calibration_weights
+
+              def history(**)
+                @mutex.synchronize { @history.transform_values(&:dup) }
+              end
+
               def detect_explicit_feedback(content:, **metadata)
                 Legion::Extensions::Agentic::Social::Calibration.feedback(content: content, **metadata)
               end
@@ -111,7 +122,9 @@ module Legion
                 @mutex.synchronize do
                   return unless @receipts
 
-                  rate = Legion::Extensions::Agentic::Social::Helpers::Policy.calibration[:baseline_rate]
+                  policy = Legion::Extensions::Agentic::Social.settings[:calibration]
+                  Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.calibration!(policy: policy)
+                  rate = policy[:baseline_rate]
                   { 'avg_latency' => latency, 'avg_length' => length }.each do |key, value|
                     next unless measurement?(value: value)
 
@@ -141,30 +154,37 @@ module Legion
                 result = store.query(text: 'bond calibration weights', tags: tags)
                 return false unless result[:success] && result[:results]&.any?
 
-                parsed = Legion::JSON.load(result[:results].first[:content])
-                return false unless valid_snapshot?(parsed)
-
-                @mutex.synchronize do
-                  return false unless @receipts
-
-                  @weights.merge!(parsed[:weights].transform_keys(&:to_s))
-                  @partner_baselines.merge!(parsed[:baselines].transform_keys(&:to_s)) if parsed[:baselines]
-                end
-                true
+                restore!(snapshot: Legion::JSON.load(result[:results].first[:content]))
               rescue Legion::JSON::ParseError => e
                 error = e.class.new('Invalid calibration data')
                 frames = e.backtrace_locations || caller_locations(0, 8)
                 error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
                 handle_exception(error, level: :warn, operation: :decode_calibration)
                 false
-              rescue ArgumentError, NameError, TypeError, IndexError, FrozenError => e
-                raise e
-              rescue StandardError => e
-                error = StandardError.new('Unable to restore private calibration')
+              rescue IOError, SystemCallError, Timeout::Error, Sequel::Error => e
+                error = IOError.new('Unable to restore private calibration')
                 frames = e.backtrace_locations || caller_locations(0, 8)
                 error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
                 handle_exception(error, level: :warn, operation: :restore_calibration, source_class: e.class.name)
                 false
+              end
+
+              # GAIA supplies already scoped rows. Validate the complete snapshot
+              # before installing any part, keeping in-flight receipts intact.
+              def restore!(snapshot:, history: nil, **)
+                @mutex.synchronize do
+                  return false unless @receipts && valid_snapshot?(snapshot)
+                  return false unless history.nil? || valid_history?(history: history)
+
+                  @weights.merge!(snapshot[:weights].transform_keys(&:to_s))
+                  @partner_baselines.merge!(snapshot[:baselines].transform_keys(&:to_s)) if snapshot[:baselines]
+                  if history
+                    @history = history.transform_values do |events|
+                      events.map { |event| event.merge('timestamp' => event.fetch('timestamp').dup.freeze).freeze }
+                    end
+                  end
+                  true
+                end
               end
 
               private
@@ -229,15 +249,40 @@ module Legion
                 return false unless parsed[:weights].is_a?(Hash) && !parsed[:weights].empty?
                 return false unless parsed[:weights].all? do |type, score|
                   Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants.advisory_type?(type: type) &&
-                  score.is_a?(Numeric) && score.finite? && score.between?(0.0, 1.0)
+                  score.is_a?(Numeric) && score.real? && score.finite? && score.between?(0.0, 1.0)
                 end
 
                 valid_baselines?(parsed[:baselines])
               end
 
+              def valid_history?(history:)
+                return false unless history.is_a?(Hash)
+
+                history.all? do |type, events|
+                  next false unless @weights.key?(type) && events.is_a?(Array)
+                  next false if events.size > Legion::Extensions::Agentic::Social::CALIBRATION_HISTORY_CAPACITY
+
+                  events.all? { |event| valid_event?(event: event) }
+                end
+              end
+
+              def valid_event?(event:)
+                return false unless event.is_a?(Hash) && (event.keys - EVENT_FIELDS).empty?
+                return false unless event['timestamp'].is_a?(String) && event['timestamp'].ascii_only? &&
+                                    event['timestamp'].match?(/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\z/)
+
+                delta = event['delta']
+                return false unless delta.is_a?(Numeric) && delta.real? && delta.finite? && delta.between?(-1, 1)
+
+                EVENT_SCORES.all? do |key|
+                  value = event[key]
+                  value.is_a?(Numeric) && value.real? && value.finite? && value.between?(0, 1)
+                end
+              end
+
               def valid_baselines?(baseline)
                 baseline.nil? || (baseline.is_a?(Hash) && baseline.all? do |key, value|
-                  @partner_baselines.key?(key.to_s) && (value.nil? || (value.is_a?(Numeric) && value.finite? && value >= 0))
+                  @partner_baselines.key?(key.to_s) && (value.nil? || (value.is_a?(Numeric) && value.real? && value.finite? && value >= 0))
                 end)
               end
 
@@ -254,11 +299,11 @@ module Legion
                   'delta'          => delta.round(4),
                   'old_weight'     => old_weight.round(3),
                   'new_weight'     => new_weight.round(3),
-                  'timestamp'      => Time.now.utc.iso8601
+                  'timestamp'      => Time.now.utc.iso8601.freeze
                 }
 
                 @history[type] ||= []
-                @history[type] << event
+                @history[type] << event.freeze
                 @history[type] = @history[type].last(policy[:history_limit])
 
                 {

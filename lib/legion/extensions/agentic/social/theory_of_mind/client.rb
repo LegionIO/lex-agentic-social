@@ -11,12 +11,12 @@ module Legion
       module Social
         module TheoryOfMind
           class Client
-            include Runners::TheoryOfMind
+            include Legion::Extensions::Agentic::Social::TheoryOfMind::Runners::TheoryOfMind
 
             attr_reader :tracker
 
             def initialize(tracker: nil, **)
-              @tracker = tracker || Helpers::MentalStateTracker.new
+              @tracker = tracker || Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::MentalStateTracker.new
             end
           end
         end

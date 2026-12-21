@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/agentic/social/calibration/helpers/constants'
-require 'legion/extensions/agentic/social/helpers/policy'
+require 'legion/extensions/agentic/social/helpers/settings_validation'
 
 module Legion
   module Extensions
@@ -39,7 +39,8 @@ module Legion
                 owner = owner.to_s.dup.freeze unless owner.nil?
                 return false unless valid_receipt?(id: id, applied: applied, owner: owner, legacy: legacy)
 
-                policy = Legion::Extensions::Agentic::Social::Helpers::Policy.calibration
+                policy = Legion::Extensions::Agentic::Social.settings[:calibration]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.calibration!(policy: policy)
                 now = Time.now.utc
                 @index.delete_if do |_key, receipt|
                   receipt.delete(:applied) if receipt[:expires_at] <= now

@@ -301,6 +301,41 @@ RSpec.describe Legion::Extensions::Agentic::Social::Calibration::Helpers::Calibr
       expect(store.history).to be_empty
     end
 
+    it 'restores validated private weights, baselines and history in one operation' do
+      store.update_baseline(latency: 2, length: 4)
+      store.record_advisory(advisory_id: 'id', advisory_types: types, applied: receipt)
+      store.evaluate_reaction(observation: observation)
+      snapshot, row = store.to_apollo_entries.map { |entry| Legion::JSON.load(entry[:content]) }
+      events = row[:events].map { |event| event.transform_keys(&:to_s) }
+      history = { row[:advisory_type] => events }
+      fresh = described_class.new(**scope)
+      expect(fresh.restore!(snapshot: snapshot, history: history, trace_id: 'trace')).to be(true)
+      events.first['timestamp'].clear
+      events.clear
+      expect(fresh.history).to eq(store.history)
+      expect(fresh.weights).to eq(store.weights)
+      expect(Legion::JSON.load(fresh.to_apollo_entries.first[:content])[:baselines]).to eq(snapshot[:baselines])
+    end
+
+    it 'rejects a foreign, malformed, excessive or erased snapshot without partially updating weights' do
+      store.record_advisory(advisory_id: 'id', advisory_types: types, applied: receipt)
+      store.evaluate_reaction(observation: observation)
+      snapshot = Legion::JSON.load(store.to_apollo_entries.first[:content])
+      fresh = described_class.new(**scope)
+      initial = fresh.weights
+      event = store.history.fetch('format_adjustment').first
+      expect(fresh.restore!(snapshot: snapshot.merge(calibration_scope: 'foreign'), history: store.history)).to be(false)
+      expect(fresh.restore!(snapshot: snapshot.merge(baselines: { avg_latency: -1 }), history: store.history)).to be(false)
+      [[], { 'other' => [event] }, { 'format_adjustment' => [event.merge('confidence' => Float::NAN)] },
+       { 'format_adjustment' => [event.merge('content' => 'raw')] }, { 'format_adjustment' => [event] * 51 }].each do |history|
+        expect(fresh.restore!(snapshot: snapshot, history: history)).to be(false)
+      end
+      expect(fresh.weights).to eq(initial)
+      expect(fresh.history).to be_empty
+      fresh.erase!
+      expect(fresh.restore!(snapshot: snapshot, history: store.history)).to be(false)
+    end
+
     it 'snapshots only private bounded calibration data and reads back only for the same agent and human' do
       store.record_advisory(advisory_id: 'id', advisory_types: types, applied: receipt)
       store.evaluate_reaction(observation: observation)
@@ -422,7 +457,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Calibration::Helpers::Calibr
     end
 
     it 'returns false on error' do
-      allow(mock_store).to receive(:query).and_raise(StandardError, 'boom')
+      allow(mock_store).to receive(:query).and_raise(Sequel::DatabaseError, 'boom')
       expect(store.from_apollo(store: mock_store)).to be false
     end
   end

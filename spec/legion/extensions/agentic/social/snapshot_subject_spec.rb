@@ -139,19 +139,19 @@ RSpec.describe Legion::Extensions::Agentic::Social::SnapshotSubject do
       registry.define_singleton_method(:partner?) { |caller_identity = nil, identity: caller_identity, **| identity == 'partner-1' }
       stub_const('Legion::Gaia::BondRegistry', registry)
       config = { absence_gap_multiplier: 4, health_weights: { strength: 0, reciprocity: 0, consistency: 1 } }
-      allow(Legion::Settings).to receive(:[]).and_call_original
-      allow(Legion::Settings).to receive(:[]).with(:extensions).and_return({ agentic: { social: { attachment: config } } })
-      data = scope.merge(avg_gap: 3600, last_interaction_at: (Time.now - 10_800).iso8601, consistency: 0.82)
-      rows = [{ content: Legion::JSON.dump(data) }]
-      expect(store).to receive(:gaia_entries).with(
-        tags: ['bond', 'communication_pattern', subject_tag, 'partner', agent_tag, owner]
-      ).and_return({ success: true, results: rows })
-      expect(store).to receive(:gaia_entries).with(
-        tags: ['bond', 'relationship_arc', subject_tag, 'partner', agent_tag, owner]
-      ).and_return({ success: true, results: [] })
-      result = attachment.reflect_on_bonds(identity: identity, agent_id: 'agent-a')
-      expect(result[:partner_bond]).to include(health: 0.82, absence_exceeds_pattern: false)
-      expect(attachment.reflect_on_bonds(identity: 'blocked')).to include(reason: :unverified_partner)
+      Legion::Settings.with_overlay(extensions: { agentic: { social: { attachment: config } } }) do
+        data = scope.merge(avg_gap: 3600, last_interaction_at: (Time.now - 10_800).iso8601, consistency: 0.82)
+        rows = [{ content: Legion::JSON.dump(data) }]
+        expect(store).to receive(:gaia_entries).with(
+          tags: ['bond', 'communication_pattern', subject_tag, 'partner', agent_tag, owner]
+        ).and_return({ success: true, results: rows })
+        expect(store).to receive(:gaia_entries).with(
+          tags: ['bond', 'relationship_arc', subject_tag, 'partner', agent_tag, owner]
+        ).and_return({ success: true, results: [] })
+        result = attachment.reflect_on_bonds(identity: identity, agent_id: 'agent-a')
+        expect(result[:partner_bond]).to include(health: 0.82, absence_exceeds_pattern: false)
+        expect(attachment.reflect_on_bonds(identity: 'blocked')).to include(reason: :unverified_partner)
+      end
     end
 
     it 'refuses unowned, blocked, wrong-agent, unrelated and legacy lookups before reading' do

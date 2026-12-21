@@ -251,6 +251,11 @@ RSpec.describe Legion::Extensions::Agentic::Social::Consent::Runners::Consent do
   end
 
   describe '#consent_status' do
+    it 'shows the default tier without creating an unknown domain' do
+      expect(client.consent_status(domain: 'new')).to include(tier: :consult, total: 0, eligible: false)
+      expect(client.consent_status[:count]).to be_zero
+    end
+
     it 'returns domain-specific status' do
       client.record_action(domain: 'email', success: true)
       result = client.consent_status(domain: 'email')

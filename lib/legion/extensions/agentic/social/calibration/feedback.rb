@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/extensions/agentic/social/helpers/policy'
+require 'legion/extensions/agentic/social/helpers/settings_validation'
 
 module Legion
   module Extensions
@@ -51,7 +51,8 @@ module Legion
             def classify(content:, **metadata)
               return :neutral unless direct_turn?(**metadata)
 
-              policy = Legion::Extensions::Agentic::Social::Helpers::Policy.calibration
+              policy = Legion::Extensions::Agentic::Social.settings[:calibration]
+              Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.calibration!(policy: policy)
               return :neutral unless valid_text?(content: content, limit: policy[:max_feedback_bytes])
 
               text = normalize(content: content)

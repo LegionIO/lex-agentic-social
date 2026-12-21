@@ -1,19 +1,17 @@
 # frozen_string_literal: true
 
-require 'legion/extensions/agentic/social/helpers/policy'
+require 'legion/extensions/agentic/social/helpers/settings_validation'
 
-RSpec.describe Legion::Extensions::Agentic::Social::Helpers::Policy do
+RSpec.describe Legion::Extensions::Agentic::Social::Helpers::SettingsValidation do
   let(:social) { {} }
   let(:scope) { { agent_id: 'agent', identity: 'reader' } }
   let(:store) { Legion::Extensions::Agentic::Social::Calibration::Helpers::CalibrationStore.new(**scope) }
   let(:consent) { Legion::Extensions::Agentic::Social::Consent::Client.new }
   let(:now) { Time.utc(2026, 12, 18) }
 
-  before do
-    allow(Legion::Settings).to receive(:[]).and_call_original
-    allow(Legion::Settings).to receive(:[]).with(:extensions).and_return(
-      { agentic: { social: social, calibration: { feedback_strength: 0.9 } }, social: { calibration: { feedback_strength: 0.8 } } }
-    )
+  around do |example|
+    Legion::Settings.with_overlay(extensions: { agentic: { social: social, calibration: { feedback_strength: 0.9 } },
+                                                social:  { calibration: { feedback_strength: 0.8 } } }) { example.run }
   end
 
   def record(id:, **)
@@ -25,22 +23,22 @@ RSpec.describe Legion::Extensions::Agentic::Social::Helpers::Policy do
     store.evaluate_reaction(observation: scope.merge(advisory_id: id, content: content).merge(metadata))
   end
 
-  it 'uses fresh extension defaults without installing them in standalone settings' do
+  it 'registers fresh extension defaults without mutating the caller overrides' do
     defaults = Legion::Extensions::Agentic::Social.default_settings
     defaults[:initiative][:cooldown_days].clear
     defaults[:calibration][:ignored_phrases] << 'Perfect!'
-    expect(described_class.initiative[:cooldown_days]).to eq(unrelated: 1, asked: 7, dismissed: 30, corrected: 30)
-    expect(described_class.calibration).to include(feedback_strength: 0.35, ignored_phrases: [], max_advisories: 256)
+    expect(Legion::Extensions::Agentic::Social.settings[:initiative][:cooldown_days]).to eq(unrelated: 1, asked: 7, dismissed: 30, corrected: 30)
+    expect(Legion::Extensions::Agentic::Social.settings[:calibration]).to include(feedback_strength: 0.35, ignored_phrases: [], max_advisories: 256)
     expect(social).to be_empty
   end
 
   it 'leaves unrelated sections and caller-owned nested settings alone across reads' do
     social[:initiative] = { cooldown_days: { asked: 4 } }
-    snapshot = described_class.initiative
+    snapshot = Legion::Extensions::Agentic::Social.settings[:initiative]
     expect(snapshot[:cooldown_days]).to include(asked: 4, dismissed: 30)
     expect(social[:initiative]).to eq(cooldown_days: { asked: 4 })
     social[:initiative][:cooldown_days][:asked] = 2
-    expect(described_class.initiative[:cooldown_days][:asked]).to eq(2)
+    expect(Legion::Extensions::Agentic::Social.settings[:initiative][:cooldown_days][:asked]).to eq(2)
     expect(snapshot[:cooldown_days][:asked]).to eq(4)
   end
 
@@ -53,7 +51,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Helpers::Policy do
       calibration:    [
         { max_advisories: 257 }, { history_limit: -1 }, { learning_rate: Float::NAN }, { max_feedback_bytes: 513 },
         { advisory_ttl_seconds: 0 }, { feedback_strength: 0 }, { ignored_phrases: [nil] }, { slow_latency_ratio: 0.1 },
-        { length_ratio: Float::INFINITY }, { legacy_weights: { continuation: 1.5 } }, { suppression_threshold: -0.1 }
+        { baseline_rate: Float::INFINITY }, { length_ratio: Float::INFINITY }, { legacy_weights: { continuation: 1.5 } }, { suppression_threshold: -0.1 }
       ],
       consent:        [{ min_actions: 1.5 }, { approval_timeout_seconds: 259_201 }, { demotion_threshold: 0.81 }],
       trust:          [{ initial_trust: 1 }, { penalty: false }, { consider_threshold: 0.95 }],
@@ -62,7 +60,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Helpers::Policy do
     }.each do |section, invalid|
       invalid.each do |config|
         social[section] = config
-        expect { described_class.public_send(section) }.to raise_error(ArgumentError)
+        expect { described_class.public_send("#{section}!", policy: Legion::Extensions::Agentic::Social.settings[section]) }.to raise_error(ArgumentError)
       end
     end
   end
@@ -124,6 +122,16 @@ RSpec.describe Legion::Extensions::Agentic::Social::Helpers::Policy do
     expect(react(id: 'third', feedback_id: 'vote')).to be_nil
     allow(Time).to receive(:now).and_return(now + 3601)
     expect(record(id: 'fourth')).to be(true)
+  end
+
+  it 'applies the configured descriptive baseline without using cadence for an agent-bound receipt' do
+    social[:calibration] = { baseline_rate: 0.5 }
+    store.update_baseline(latency: 10, length: 100)
+    store.update_baseline(latency: 30, length: 300)
+    snapshot = Legion::JSON.load(store.to_apollo_entries.first[:content])
+    expect(snapshot[:baselines]).to eq(avg_latency: 20.0, avg_length: 200.0)
+    record(id: 'direct')
+    expect(react(id: 'direct', content: '', latency: 1, continuation: true)).to include(deltas: [])
   end
 
   it 'keeps cadence policy confined to legacy receipts and merges partial weights' do

@@ -10,10 +10,10 @@ module Legion
       module Social
         module Trust
           class Client
-            include Runners::Trust
+            include Legion::Extensions::Agentic::Social::Trust::Runners::Trust
 
             def initialize(**)
-              @trust_map = Helpers::TrustMap.new
+              @trust_map = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap.new
             end
 
             private

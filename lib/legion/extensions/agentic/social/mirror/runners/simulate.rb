@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,10 +9,10 @@ module Legion
         module Mirror
           module Runners
             module Simulate
-              include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
-                                                          Legion::Extensions::Helpers.const_defined?(:Lex, false)
+              extend self
+              include Legion::Logging::Helper
 
-              def simulate_action(event_id:, confidence: Helpers::Constants::SIMULATION_CONFIDENCE_DEFAULT,
+              def simulate_action(event_id:, confidence: Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants::SIMULATION_CONFIDENCE_DEFAULT,
                                   engine: nil, **)
                 eng = engine || mirror_engine
 
@@ -23,7 +25,9 @@ module Legion
                 sim = eng.simulate(event, confidence: confidence)
                 eng.boost_resonance(event.agent_id)
 
-                confidence_label = Helpers::Constants.label_for(Helpers::Constants::CONFIDENCE_LABELS, sim.confidence)
+                confidence_label = Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants.label_for(
+                  Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants::CONFIDENCE_LABELS, sim.confidence
+                )
                 log.debug "[cognitive_mirror] simulated event=#{event_id} " \
                           "confidence_tier=#{confidence_label} resonance=#{sim.emotional_resonance.round(3)}"
 
