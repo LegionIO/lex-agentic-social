@@ -22,6 +22,8 @@ module Legion
               include Legion::Logging::Helper
 
               def update_attachment(tick_results: {}, human_observations: [], **)
+                policy = Legion::Extensions::Agentic::Social.settings[:attachment]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.attachment!(policy: policy)
                 agents = collect_agent_ids(tick_results, human_observations)
                 return { agents_updated: 0 } if agents.empty?
 
@@ -91,11 +93,12 @@ module Legion
                 prediction = tick_results.dig(:theory_of_mind, :prediction_accuracy) || {}
                 obs = human_observations.select { |o| o[:agent_id].to_s == agent_id }
 
+                saturation = Legion::Extensions::Agentic::Social.settings[:attachment][:frequency_saturation]
                 direct_count = obs.count { |o| o[:direct_address] }
                 channels = obs.filter_map { |o| o[:channel] }.uniq
 
                 {
-                  frequency_score:      obs.size.clamp(0, 10) / 10.0,
+                  frequency_score:      obs.size.clamp(0, saturation).fdiv(saturation),
                   reciprocity_score:    (reputation&.dig(:composite) || 0.0).clamp(0.0, 1.0),
                   prediction_accuracy:  (prediction[agent_id] || 0.0).clamp(0.0, 1.0),
                   direct_address_ratio: obs.empty? ? 0.0 : (direct_count.to_f / obs.size).clamp(0.0, 1.0),
@@ -105,22 +108,24 @@ module Legion
 
               def extract_style_signals(agent_id, human_observations)
                 obs = human_observations.select { |o| o[:agent_id].to_s == agent_id }
+                saturation = Legion::Extensions::Agentic::Social.settings[:attachment][:frequency_saturation]
                 direct_count = obs.count { |o| o[:direct_address] }
                 {
                   frequency_variance:    compute_frequency_variance(obs),
                   reciprocity_imbalance: compute_reciprocity_imbalance(obs),
-                  frequency:             obs.size.clamp(0, 10) / 10.0,
+                  frequency:             obs.size.clamp(0, saturation).fdiv(saturation),
                   direct_address_ratio:  obs.empty? ? 0.0 : direct_count.to_f / obs.size
                 }
               end
 
               def compute_frequency_variance(observations)
-                return 0.0 if observations.size < 3
+                policy = Legion::Extensions::Agentic::Social.settings[:attachment]
+                return 0.0 if observations.size < policy[:variance_min_observations]
 
                 timestamps = observations.filter_map { |o| o[:observed_at] || o[:timestamp] }
-                return 0.0 if timestamps.size < 3
+                return 0.0 if timestamps.size < policy[:variance_min_observations]
 
-                buckets = timestamps.group_by { |t| t.to_i / 3600 }
+                buckets = timestamps.group_by { |t| t.to_i / policy[:variance_bucket_seconds] }
                 counts  = buckets.values.map { |b| b.size.to_f }
                 mean    = counts.sum / counts.size
                 variance = counts.sum { |c| (c - mean)**2 } / counts.size
@@ -230,6 +235,7 @@ module Legion
                 return 0.0 unless model
 
                 strength_component    = model.attachment_strength * weights[:strength]
+                # Missing observations contribute the neutral midpoint.
                 reciprocity_component = (arc_state[:reciprocity_balance] || 0.5) * weights[:reciprocity]
                 consistency_component = (comm_patterns[:consistency] || 0.5) * weights[:consistency]
                 (strength_component + reciprocity_component + consistency_component).clamp(0.0, 1.0)

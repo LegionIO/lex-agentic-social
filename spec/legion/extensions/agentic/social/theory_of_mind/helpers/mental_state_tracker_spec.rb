@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::MentalStateTracker do
+  let(:defaults) { Legion::Extensions::Agentic::Social.default_settings[:theory_of_mind] }
+
   subject(:tracker) { described_class.new }
 
   describe '#initialize' do
@@ -28,8 +30,8 @@ RSpec.describe Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Menta
       expect(model1).to equal(model2)
     end
 
-    it 'trims models beyond MAX_AGENT_MODELS' do
-      max = Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Constants::MAX_AGENT_MODELS
+    it 'trims models beyond max_agent_models' do
+      max = defaults[:max_agent_models]
       (max + 5).times { |i| tracker.model_for(:"agent_#{i}") }
       expect(tracker.agents_tracked).to eq(max)
     end
@@ -196,7 +198,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Menta
     end
 
     it 'removes models with no state left' do
-      threshold = Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Constants::CONFIDENCE_THRESHOLD
+      threshold = defaults[:confidence_threshold]
       tracker.update_belief(agent_id: :weak, domain: :x, content: 'v', confidence: threshold + 0.005)
       tracker.decay_all
       expect(tracker.agent_models).not_to have_key(:weak)

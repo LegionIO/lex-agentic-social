@@ -3,6 +3,8 @@
 ## [0.2.3] - 2026-12-18
 
 ### Fixed
+- Preserve each council proposal’s quorum and deadline when settings change. Reject late votes before the scheduled sweep and keep same-category proposals separate in Apollo.
+- Apply live settings to Mirror defaults, bond stages and style, reputation and belief updates. Discard ungraded predictions when their agent model is evicted.
 - Restore reputation through the framework JSON decoder and skip malformed scores. Report an unknown consent domain without creating it, and expire approval requests at their original deadline.
 - Load Social defaults in standalone and hosted use. Apply profile overrides and reloads consistently across nested runners and clients.
 - Persist consent through the Social local model. Check installed extensions against the registered extension names and report scanner failures through the framework.
@@ -16,6 +18,7 @@
 - Require `legion-settings` 1.4.5 or later for nested extension settings and partial defaults.
 
 ### Added
+- Configure attachment signals, Mirror simulations and decay, Theory of Mind retention, social graph scoring, council policy and timer intervals in `extensions.agentic.social`. Retention stays within the original ceilings and council requirements cannot fall below three members and a 0.66 quorum.
 - Restore validated calibration weights, baselines and history together under the owning store’s lock.
 - Configure clarification timing and evidence, calibration and receipt limits, consent recommendations, trust, bond health and prediction scoring under `extensions.agentic.social`. Preserve existing defaults, fixed replay protection, pending approval deadlines and private snapshot formats.
 - Evaluate optional clarification inside a current partner conversation using relevant uncertainty, verified owner scope, explicit opt-in and prior reactions. Respect withdrawal and suppress repeated or unwanted prompts. The evaluator never sends a message or grants an action.

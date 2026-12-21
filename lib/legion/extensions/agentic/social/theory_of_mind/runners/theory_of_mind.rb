@@ -111,7 +111,7 @@ module Legion
                   agent_id:   agent_id,
                   domain:     obs[:domain],
                   content:    obs[:belief],
-                  confidence: obs[:confidence] || 0.5,
+                  confidence: obs[:confidence],
                   source:     obs[:source] || :inference
                 )
               end
@@ -170,7 +170,7 @@ module Legion
                     agent_id:   update[:agent_id],
                     domain:     :social_standing,
                     content:    update[:standing],
-                    confidence: update[:composite] || 0.5,
+                    confidence: update[:composite],
                     source:     :direct_observation
                   )
                 end

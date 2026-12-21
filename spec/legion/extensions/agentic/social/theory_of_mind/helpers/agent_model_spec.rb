@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::AgentModel do
+  let(:defaults) { Legion::Extensions::Agentic::Social.default_settings[:theory_of_mind] }
+
   subject(:model) { described_class.new(:agent_alpha) }
 
   describe '#initialize' do
@@ -49,8 +51,8 @@ RSpec.describe Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Agent
       expect(model.beliefs[:location][:content]).to eq('home')
     end
 
-    it 'trims beliefs beyond MAX_BELIEFS_PER_AGENT' do
-      max = Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Constants::MAX_BELIEFS_PER_AGENT
+    it 'trims beliefs beyond max_beliefs_per_agent' do
+      max = defaults[:max_beliefs_per_agent]
       (max + 5).times { |i| model.update_belief(domain: :"domain_#{i}", content: "val_#{i}", confidence: 0.5 + (i * 0.001)) }
       expect(model.beliefs.size).to eq(max)
     end
@@ -74,8 +76,8 @@ RSpec.describe Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Agent
       expect(model.desires.first[:priority]).to eq(:critical)
     end
 
-    it 'trims desires beyond MAX_DESIRES_PER_AGENT' do
-      max = Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Constants::MAX_DESIRES_PER_AGENT
+    it 'trims desires beyond max_desires_per_agent' do
+      max = defaults[:max_desires_per_agent]
       (max + 5).times { |i| model.update_desire(goal: "goal_#{i}") }
       expect(model.desires.size).to eq(max)
     end
@@ -94,8 +96,8 @@ RSpec.describe Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Agent
       expect(model.intentions.first[:confidence]).to eq(:certain)
     end
 
-    it 'trims intentions beyond MAX_INTENTIONS_PER_AGENT' do
-      max = Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Constants::MAX_INTENTIONS_PER_AGENT
+    it 'trims intentions beyond max_intentions_per_agent' do
+      max = defaults[:max_intentions_per_agent]
       (max + 3).times { |i| model.update_intention(action: :"action_#{i}") }
       expect(model.intentions.size).to eq(max)
     end
@@ -197,8 +199,8 @@ RSpec.describe Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Agent
       expect(model.beliefs[:test][:confidence]).to be < initial
     end
 
-    it 'removes beliefs below CONFIDENCE_THRESHOLD' do
-      threshold = Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Constants::CONFIDENCE_THRESHOLD
+    it 'removes beliefs below confidence_threshold' do
+      threshold = defaults[:confidence_threshold]
       model.update_belief(domain: :weak, content: 'val', confidence: threshold + 0.005)
       model.decay_beliefs
       expect(model.beliefs).not_to have_key(:weak)

@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Legion::Extensions::Agentic::Social::Social::Helpers::SocialGraph do
+  let(:defaults) { Legion::Extensions::Agentic::Social.default_settings[:social_graph] }
+
   subject(:graph) { described_class.new }
 
   describe '#initialize' do
@@ -56,8 +58,8 @@ RSpec.describe Legion::Extensions::Agentic::Social::Social::Helpers::SocialGraph
       expect(graph.groups[:alpha][:role]).to eq(:leader)
     end
 
-    it 'trims groups beyond MAX_GROUPS' do
-      max = Legion::Extensions::Agentic::Social::Social::Helpers::Constants::MAX_GROUPS
+    it 'trims groups beyond max_groups' do
+      max = defaults[:max_groups]
       (max + 3).times { |i| graph.join_group(group_id: :"group_#{i}") }
       expect(graph.group_count).to eq(max)
     end
@@ -174,8 +176,8 @@ RSpec.describe Legion::Extensions::Agentic::Social::Social::Helpers::SocialGraph
       expect(graph.reciprocity_ledger.first[:direction]).to eq(:given)
     end
 
-    it 'enforces RECIPROCITY_WINDOW' do
-      window = Legion::Extensions::Agentic::Social::Social::Helpers::Constants::RECIPROCITY_WINDOW
+    it 'enforces reciprocity_window' do
+      window = defaults[:reciprocity_window]
       (window + 10).times do |i|
         graph.record_reciprocity(agent_id: :a1, action: :"action_#{i}", direction: :given)
       end

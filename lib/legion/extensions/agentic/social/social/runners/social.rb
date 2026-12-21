@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+require 'legion/extensions/agentic/social/social/helpers/social_graph'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,13 +10,15 @@ module Legion
         module Social
           module Runners
             module Social
-              include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
-                                                          Legion::Extensions::Helpers.const_defined?(:Lex, false)
+              extend self
+              include Legion::Logging::Helper
 
               def update_social(tick_results: {}, human_observations: [], **)
+                policy = Legion::Extensions::Agentic::Social.settings[:social_graph]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.social_graph!(policy: policy)
                 social_graph.clear_reputation_changes!
-                extract_social_signals(tick_results)
-                process_human_observations(human_observations)
+                extract_social_signals(tick_results, policy: policy)
+                process_human_observations(human_observations, policy: policy)
 
                 log.debug "[social] groups=#{social_graph.group_count} " \
                           "agents=#{social_graph.agents_tracked} standing=#{social_graph.social_standing}"
@@ -111,13 +116,13 @@ module Legion
               private
 
               def social_graph
-                @social_graph ||= Helpers::SocialGraph.new
+                @social_graph ||= Legion::Extensions::Agentic::Social::Social::Helpers::SocialGraph.new
               end
 
-              def process_human_observations(human_observations)
+              def process_human_observations(human_observations, policy:)
                 human_observations.each do |obs|
                   agent_id   = obs[:identity].to_s
-                  confidence = obs[:bond_role] == :partner ? 0.8 : 0.5
+                  confidence = obs[:bond_role] == :partner ? policy[:partner_signal] : policy[:peer_signal]
 
                   social_graph.update_reputation(
                     agent_id:  agent_id,
@@ -146,30 +151,32 @@ module Legion
                 end
               end
 
-              def extract_social_signals(tick_results)
-                extract_trust_signals(tick_results)
-                extract_mesh_signals(tick_results)
+              def extract_social_signals(tick_results, policy:)
+                extract_trust_signals(tick_results, policy: policy)
+                extract_mesh_signals(tick_results, policy: policy)
               end
 
-              def extract_trust_signals(tick_results)
+              def extract_trust_signals(tick_results, policy:)
                 trust_updates = tick_results.dig(:trust, :updates)
                 return unless trust_updates.is_a?(Array)
 
                 trust_updates.each do |update|
+                  signal = update[:score]
+                  signal = policy[:initial_reputation] if signal.nil?
                   social_graph.update_reputation(
                     agent_id:  update[:agent_id],
                     dimension: :reliability,
-                    signal:    update[:score] || 0.5
+                    signal:    signal
                   )
                 end
               end
 
-              def extract_mesh_signals(tick_results)
+              def extract_mesh_signals(tick_results, policy:)
                 peer_count = tick_results.dig(:mesh_interface, :peer_count) || 0
                 return if peer_count.zero?
 
                 social_graph.groups.each_key do |group_id|
-                  social_graph.update_cohesion(group_id: group_id, signal: [peer_count * 0.1, 1.0].min)
+                  social_graph.update_cohesion(group_id: group_id, signal: [peer_count * policy[:mesh_peer_weight], 1.0].min)
                 end
               end
             end

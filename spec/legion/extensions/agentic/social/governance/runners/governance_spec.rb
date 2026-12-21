@@ -3,6 +3,8 @@
 require 'legion/extensions/agentic/social/governance/client'
 
 RSpec.describe Legion::Extensions::Agentic::Social::Governance::Runners::Governance do
+  let(:defaults) { Legion::Extensions::Agentic::Social.default_settings[:governance] }
+
   let(:client) { Legion::Extensions::Agentic::Social::Governance::Client.new }
 
   describe '#create_proposal' do
@@ -91,10 +93,10 @@ RSpec.describe Legion::Extensions::Agentic::Social::Governance::Runners::Governa
       expect(result[:timed_out]).to eq(0)
     end
 
-    it 'times out proposals older than VOTE_TIMEOUT' do
+    it 'times out proposals older than vote_timeout_seconds' do
       prop = client.create_proposal(category: :policy_change, description: 'old', proposer: 'agent-1')
       store = client.instance_variable_get(:@proposal_store)
-      store.proposals[prop[:proposal_id]][:created_at] = Time.now.utc - (Legion::Extensions::Agentic::Social::Governance::Helpers::Layers::VOTE_TIMEOUT + 1)
+      store.proposals[prop[:proposal_id]][:created_at] = Time.now.utc - (defaults[:vote_timeout_seconds] + 1)
       result = client.timeout_proposals
       expect(result[:timed_out]).to eq(1)
       expect(result[:timed_out_ids]).to include(prop[:proposal_id])
@@ -103,9 +105,10 @@ RSpec.describe Legion::Extensions::Agentic::Social::Governance::Runners::Governa
     it 'does not time out already-resolved proposals' do
       prop = client.create_proposal(category: :policy_change, description: 'resolved', proposer: 'agent-1', council_size: 3)
       store = client.instance_variable_get(:@proposal_store)
-      store.proposals[prop[:proposal_id]][:created_at] = Time.now.utc - (Legion::Extensions::Agentic::Social::Governance::Helpers::Layers::VOTE_TIMEOUT + 1)
       client.vote_on_proposal(proposal_id: prop[:proposal_id], voter: 'v1', approve: true)
       client.vote_on_proposal(proposal_id: prop[:proposal_id], voter: 'v2', approve: true)
+      expect(store.proposals[prop[:proposal_id]][:status]).to eq(:approved)
+      store.proposals[prop[:proposal_id]][:created_at] = Time.now.utc - (defaults[:vote_timeout_seconds] + 1)
       result = client.timeout_proposals
       expect(result[:timed_out]).to eq(0)
     end

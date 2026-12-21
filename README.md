@@ -69,7 +69,7 @@ Record delivered exposures as `asked`, with a hashed concept `id`, hashed topic 
 
 ## Deployment settings
 
-Use `extensions.agentic.social` in Legion settings. Hosted and standalone callers share the [same defaults](lib/legion/extensions/agentic/social/settings.rb). Only the keys you provide change. For example, this configuration spaces repeated questions about a topic ten days apart and lowers the time available to grade a delivered adjustment to fifteen minutes.
+Use `extensions.agentic.social` in Legion settings. Hosted and standalone callers share the [same defaults](lib/legion/extensions/agentic/social/settings.rb). Only the keys you provide change. This example spaces repeated questions about a topic ten days apart, allows fifteen minutes to grade a delivered adjustment, and shortens the Mirror simulation history. It also raises the council minimum to five.
 
 ```json
 {
@@ -77,24 +77,29 @@ Use `extensions.agentic.social` in Legion settings. Hosted and standalone caller
     "agentic": {
       "social": {
         "initiative": { "cooldown_days": { "asked": 10 } },
-        "calibration": { "advisory_ttl_seconds": 900 }
+        "calibration": { "advisory_ttl_seconds": 900 },
+        "mirror": { "max_simulations": 40, "history_limit": 10 },
+        "governance": { "min_council_size": 5 }
       }
     }
   }
 }
 ```
 
-The extension validates each section on use. Invalid types, nonfinite values and inconsistent thresholds raise `ArgumentError`. Use positive integers for counts and durations, booleans for switches, and fractions from 0 to 1 for scores, rates and weights.
+The extension validates each section on use. Invalid types, nonfinite values and inconsistent thresholds raise `ArgumentError`. Use positive integers for counts and durations, booleans for switches, and fractions from 0 to 1 for scores, rates and weights. A zero rate disables the corresponding adjustment. Each set of strength, health or reputation weights must sum to one. Lowering a retention limit trims the affected collection on its next update.
 
 | Section | Available settings and limits |
 |---|---|
 | `initiative` | `min_relevance`, `min_confidence`, `settled_confidence`, `min_evidence` (1–6), `confirm_single_inference`, `confirm_conflicts`, and `cooldown_days` for `unrelated`, `asked`, `dismissed` and `corrected`. The minimum confidence must be below the settled threshold. The two switches let an otherwise eligible hypothesis exceed that ceiling. |
 | `calibration` | `feedback_strength` (positive), `delivered_confidence`, `learning_rate`, `suppression_threshold`, `max_feedback_bytes` (up to 512) and `ignored_phrases` (an array of short literal replies to exclude from explicit grading). `max_advisories`, `advisory_ttl_seconds` and `history_limit` can be reduced from 256, 3600 and 50. |
 | `calibration` for older clients | `baseline_rate`, `min_confidence`, positive `length_ratio`, `fast_latency_ratio` between zero and one, `slow_latency_ratio` above one, and `legacy_weights` for `response_latency`, `message_length`, `direct_address` and `continuation`. These do not provide evidence on agent-bound deliveries. |
-| `consent` | `min_actions`, `cooldown_seconds`, `promotion_threshold` above `demotion_threshold`, `approval_timeout_seconds` up to 259200 and `history_limit` up to 50. Changing recommendations cannot grant autonomous access. |
-| `trust` | `initial_trust`, `consider_threshold`, `delegate_threshold`, `reinforcement`, `penalty` and `decay_rate`. The delegation threshold must exceed both initial trust and the consideration threshold. |
-| `attachment` | A positive `absence_gap_multiplier` and `health_weights` for `strength`, `reciprocity` and `consistency` summing to one. |
-| `theory_of_mind` | `prediction_alpha`, `observation_confidence` and `prediction_history` up to 200. |
+| `consent` | `evaluation_interval_seconds`, `min_actions`, `cooldown_seconds`, `promotion_threshold` above `demotion_threshold`, `approval_timeout_seconds` up to 259200 and `history_limit` up to 50. Changing recommendations cannot grant autonomous access. |
+| `trust` | `initial_trust`, `consider_threshold`, `delegate_threshold`, `reinforcement`, `penalty`, `decay_rate` and `decay_interval_seconds`. The delegation threshold must exceed both initial trust and the consideration threshold. |
+| `attachment` | `strength_weights`, `strength_alpha`, `frequency_saturation`, `variance_min_observations`, `variance_bucket_seconds`, `stage_thresholds`, `style_thresholds`, `base_separation_tolerance` and `separation_tolerance_growth`. Separation counts can be zero. Reflection uses a positive `absence_gap_multiplier` and `health_weights` for strength, reciprocity and consistency. |
+| `mirror` | `max_events` up to 500, `max_simulations` and `history_limit` up to 300, `simulation_confidence`, `default_resonance`, `resonance_boost`, `resonance_decay` and `decay_interval_seconds`. The four ordered `label_upper_bounds` define the same five bands for resonance, empathy and confidence. |
+| `theory_of_mind` | `prediction_alpha`, `observation_confidence`, `default_belief_confidence`, `belief_decay_rate`, `confidence_threshold`, `uncertainty_threshold`, `critical_desires_for_stress`, `intention_confidence_levels` and `desire_priorities`. Set `prediction_history` up to 200, `max_agent_models` up to 100, `max_beliefs_per_agent` up to 50, `max_desires_per_agent` up to 20, and `max_intentions_per_agent` and `recent_actions_limit` up to 10. |
+| `social_graph` | `max_groups` up to 20, `reciprocity_window` up to 50, `initial_reputation`, `initial_cohesion`, `reputation_alpha`, `reputation_weights`, `violation_penalty`, `partner_signal`, `peer_signal`, `mesh_peer_weight`, `standing_thresholds` and `cohesion_thresholds`. |
+| `governance` | `min_council_size` at least 3, `quorum_fraction` from 0.66 to 1, `vote_timeout_seconds` up to 86400, `proposal_load_limit` up to 1000, `vote_sweep_interval_seconds` and `scan_interval_seconds`. |
 
 Explicit positive and negative feedback score `(1 ± feedback_strength) / 2`, giving 0.675 and 0.325 by default. Neutral is always 0.5. GAIA applies its own reaction thresholds, so a small strength can fall inside its neutral range. Suppression applies strictly below `suppression_threshold`.
 
@@ -102,7 +107,7 @@ Receipt and approval deadlines are set when each request arrives. Changing setti
 
 ## Actors
 
-The gem defines nine periodic actors. The governance scan reads registered extension names from the shared Data model. It reports worker approval checks as unavailable if the database has no approval status column. Provider checks consult the enabled adapters registered by the optional LLM host.
+The gem defines nine periodic actors. The intervals below are defaults. Timers read the configured interval when scheduled. The governance scan reads registered extension names from the shared Data model. It reports worker approval checks as unavailable if the database has no approval status column. Provider checks consult the enabled adapters registered by the optional LLM host.
 
 - `Legion::Extensions::Agentic::Social::Conflict::Actor::StaleCheck` — every 3600s, checks for stale conflicts
 - `Legion::Extensions::Agentic::Social::Consent::Actor::TierEvaluation` — every 3600s, evaluates and applies consent tiers
@@ -119,6 +124,8 @@ The gem defines nine periodic actors. The governance scan reads registered exten
 `Legion::Extensions::Agentic::Social::Consent` governs whether actions require human approval — the HITL gate must not be bypassed. `Legion::Extensions::Agentic::Social::Governance` provides the council approval mechanism used by the extinction protocol for containment escalation.
 
 ## Compatibility and persistence
+
+Each proposal records its required vote count and voting window when created. Later settings can tighten either rule. Votes arriving at or after the deadline time out even before the scheduled sweep. The optional Apollo local store uses a stable private key per proposal, so two decisions in the same category stay separate. Human deliberation still requires explicit human approval.
 
 For GAIA, always pass both `agent_id:` and `identity:` directly. Delivery receipts require a matching advisory ID, conversation and exchange when present, and at least one applied source. Timing, message length and continued contact cannot move these weights.
 

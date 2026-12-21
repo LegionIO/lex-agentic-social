@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/logging'
+require 'legion/extensions/agentic/social/mirror/helpers/mirror_engine'
 
 module Legion
   module Extensions
@@ -12,8 +13,7 @@ module Legion
               extend self
               include Legion::Logging::Helper
 
-              def simulate_action(event_id:, confidence: Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants::SIMULATION_CONFIDENCE_DEFAULT,
-                                  engine: nil, **)
+              def simulate_action(event_id:, confidence: nil, engine: nil, **)
                 eng = engine || mirror_engine
 
                 event = eng.events.find { |e| e.id == event_id }
@@ -47,7 +47,7 @@ module Legion
                 { success: true, simulation_id: simulation_id, accuracy: accuracy.to_f.clamp(0.0, 1.0) }
               end
 
-              def simulation_history(limit: 20, engine: nil, **)
+              def simulation_history(limit: nil, engine: nil, **)
                 eng = engine || mirror_engine
                 history = eng.simulation_history(limit: limit)
                 { success: true, simulations: history, count: history.size }

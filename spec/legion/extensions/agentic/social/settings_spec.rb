@@ -11,10 +11,17 @@ RSpec.describe Legion::Extensions::Agentic::Social do
         require 'legion/settings'
 
         file = File.join(Dir.home, 'profile.json')
-        overrides = { calibration: { learning_rate: 0 }, initiative: { cooldown_days: { asked: 10 } } }
+        overrides = { calibration: { learning_rate: 0 }, initiative: { cooldown_days: { asked: 10 } },
+                      mirror: { default_resonance: 0, simulation_confidence: 0.75 } }
         File.write(file, Legion::JSON.dump({ extensions: { agentic: { social: overrides, neighbor: { active: true } } } }))
         Legion::Settings.load(config_file: file, force: true)
         require 'legion/extensions/agentic/social/calibration'
+        require 'legion/extensions/agentic/social/mirror/client'
+
+        client = Legion::Extensions::Agentic::Social::Mirror::Client.new
+        event = client.observe_action(agent_id: 'first', action_type: :movement)[:event]
+        abort 'wrong initial resonance' unless client.empathic_resonance(agent_id: 'first')[:resonance] == 0
+        abort 'wrong confidence' unless client.simulate_action(event_id: event[:id])[:simulation][:confidence] == 0.75
 
         first = Legion::Extensions::Agentic::Social.settings
         abort 'lost sibling' unless Legion::Settings[:extensions][:agentic][:neighbor][:active]
@@ -26,6 +33,9 @@ RSpec.describe Legion::Extensions::Agentic::Social do
         File.write(file, Legion::JSON.dump({ extensions: { agentic: { social: overrides } } }))
         Legion::Settings.reload!
         second = Legion::Extensions::Agentic::Social.settings
+        abort 'stale resonance' unless client.empathic_resonance(agent_id: 'new')[:resonance] == 0.5
+        abort 'lost existing record' unless client.empathic_resonance(agent_id: 'first')[:resonance] == 0.1
+        abort 'stale simulation confidence' unless client.simulate_action(event_id: event[:id])[:simulation][:confidence] == 0.5
         abort 'lost false' unless second[:initiative][:confirm_conflicts] == false
         abort 'stale cooldown' unless second[:initiative][:cooldown_days][:asked] == 7
         abort 'stale classifier' unless Legion::Extensions::Agentic::Social::Calibration.feedback(content: 'Perfect') == :neutral

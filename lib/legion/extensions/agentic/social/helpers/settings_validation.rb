@@ -52,6 +52,7 @@ module Legion
               count!(values: policy, key: :history_limit, maximum: Legion::Extensions::Agentic::Social::CONSENT_HISTORY_CAPACITY)
               count!(values: policy, key: :cooldown_seconds)
               count!(values: policy, key: :min_actions)
+              count!(values: policy, key: :evaluation_interval_seconds)
               fractions!(values: policy, keys: %i[promotion_threshold demotion_threshold])
               raise ArgumentError, 'demotion_threshold must be below promotion_threshold' unless policy[:demotion_threshold] < policy[:promotion_threshold]
 
@@ -61,6 +62,7 @@ module Legion
             def self.trust!(policy:, **)
               raise ArgumentError, 'trust must be a hash' unless policy.is_a?(Hash)
 
+              count!(values: policy, key: :decay_interval_seconds)
               fractions!(values: policy, keys: %i[initial_trust consider_threshold delegate_threshold decay_rate reinforcement penalty])
               unless policy[:delegate_threshold] > [policy[:initial_trust], policy[:consider_threshold]].max
                 raise ArgumentError, 'delegate_threshold must exceed initial_trust and consider_threshold'
@@ -75,20 +77,91 @@ module Legion
               multiplier = policy[:absence_gap_multiplier]
               raise ArgumentError, 'absence_gap_multiplier must be finite and positive' unless positive?(value: multiplier)
 
-              weights = policy[:health_weights]
-              keys = %i[strength reciprocity consistency]
-              fractions!(values: weights, keys: keys)
-              raise ArgumentError, 'health_weights must sum to one' unless (weights.values_at(*keys).sum - 1).abs <= Float::EPSILON
+              %i[frequency_saturation variance_min_observations variance_bucket_seconds].each { |key| count!(values: policy, key: key) }
+              fractions!(values: policy, keys: [:strength_alpha])
+              weights!(values: policy[:health_weights], keys: %i[strength reciprocity consistency])
+              weights!(values: policy[:strength_weights],
+                       keys:   %i[frequency_score reciprocity_score prediction_accuracy direct_address_ratio channel_consistency])
+              fractions!(values: policy[:style_thresholds],
+                         keys:   %i[anxious_frequency_variance anxious_reciprocity_imbalance avoidant_frequency
+                                    avoidant_direct_address])
+              validate_stages!(policy: policy)
+            end
 
-              nil
+            def self.mirror!(policy:, **)
+              raise ArgumentError, 'mirror must be a hash' unless policy.is_a?(Hash)
+
+              count!(values: policy, key: :max_events, maximum: Legion::Extensions::Agentic::Social::MIRROR_EVENT_CAPACITY)
+              count!(values: policy, key: :max_simulations, maximum: Legion::Extensions::Agentic::Social::MIRROR_SIMULATION_CAPACITY)
+              count!(values: policy, key: :history_limit, maximum: Legion::Extensions::Agentic::Social::MIRROR_SIMULATION_CAPACITY)
+              count!(values: policy, key: :decay_interval_seconds)
+              fractions!(values: policy, keys: %i[default_resonance simulation_confidence resonance_boost resonance_decay])
+              descending!(values: policy[:label_upper_bounds], keys: %i[high moderate low minimal])
             end
 
             def self.theory_of_mind!(policy:, **)
               raise ArgumentError, 'theory_of_mind must be a hash' unless policy.is_a?(Hash)
 
-              fractions!(values: policy, keys: %i[prediction_alpha observation_confidence])
+              fractions!(values: policy, keys: %i[prediction_alpha observation_confidence belief_decay_rate confidence_threshold
+                                                  default_belief_confidence uncertainty_threshold])
+              fractions!(values: policy[:desire_priorities], keys: %i[critical high medium low latent])
+              fractions!(values: policy[:intention_confidence_levels], keys: %i[certain likely possible unlikely unknown])
               count!(values: policy, key: :prediction_history, maximum: Legion::Extensions::Agentic::Social::PREDICTION_HISTORY_CAPACITY)
-              nil
+              count!(values: policy, key: :max_agent_models, maximum: Legion::Extensions::Agentic::Social::MODEL_CAPACITY)
+              count!(values: policy, key: :max_beliefs_per_agent, maximum: Legion::Extensions::Agentic::Social::BELIEF_CAPACITY)
+              count!(values: policy, key: :max_desires_per_agent, maximum: Legion::Extensions::Agentic::Social::DESIRE_CAPACITY)
+              count!(values: policy, key: :max_intentions_per_agent, maximum: Legion::Extensions::Agentic::Social::INTENTION_CAPACITY)
+              count!(values: policy, key: :recent_actions_limit, maximum: Legion::Extensions::Agentic::Social::INTENTION_CAPACITY)
+              count!(values: policy, key: :critical_desires_for_stress)
+            end
+
+            def self.governance!(policy:, **)
+              raise ArgumentError, 'governance must be a hash' unless policy.is_a?(Hash)
+
+              count!(values: policy, key: :min_council_size, minimum: Legion::Extensions::Agentic::Social::COUNCIL_SIZE_FLOOR)
+              fractions!(values: policy, keys: [:quorum_fraction])
+              raise ArgumentError, 'quorum_fraction below voting floor' if policy[:quorum_fraction] < Legion::Extensions::Agentic::Social::QUORUM_FLOOR
+
+              count!(values: policy, key: :vote_timeout_seconds, maximum: Legion::Extensions::Agentic::Social::VOTING_WINDOW_CEILING)
+              count!(values: policy, key: :proposal_load_limit, maximum: Legion::Extensions::Agentic::Social::PROPOSAL_LOAD_CAPACITY)
+              count!(values: policy, key: :vote_sweep_interval_seconds)
+              count!(values: policy, key: :scan_interval_seconds)
+            end
+
+            def self.social_graph!(policy:, **)
+              raise ArgumentError, 'social_graph must be a hash' unless policy.is_a?(Hash)
+
+              count!(values: policy, key: :max_groups, maximum: Legion::Extensions::Agentic::Social::GROUP_CAPACITY)
+              count!(values: policy, key: :reciprocity_window, maximum: Legion::Extensions::Agentic::Social::RECIPROCITY_CAPACITY)
+              fractions!(values: policy,
+                         keys:   %i[initial_reputation initial_cohesion reputation_alpha violation_penalty partner_signal peer_signal
+                                    mesh_peer_weight])
+              weights!(values: policy[:reputation_weights], keys: %i[reliability competence benevolence integrity influence])
+              descending!(values: policy[:standing_thresholds], keys: %i[exemplary respected neutral marginal])
+              descending!(values: policy[:cohesion_thresholds], keys: %i[tight moderate loose])
+            end
+
+            def self.validate_stages!(policy:)
+              count!(values: policy, key: :base_separation_tolerance, minimum: 0)
+              growth = policy[:separation_tolerance_growth]
+              thresholds = policy[:stage_thresholds]
+              raise ArgumentError, 'invalid stage settings' unless growth.is_a?(Hash) && thresholds.is_a?(Hash)
+
+              %i[initial forming established deep].each { |stage| count!(values: growth, key: stage, minimum: 0) }
+              %i[forming established deep].each do |stage|
+                fractions!(values: thresholds[stage], keys: [:strength])
+                count!(values: thresholds[stage], key: :interactions)
+              end
+            end
+
+            def self.weights!(values:, keys:)
+              fractions!(values: values, keys: keys)
+              raise ArgumentError, 'weights must sum to one' unless (values.keys - keys).empty? && (values.values.sum - 1).abs <= Float::EPSILON
+            end
+
+            def self.descending!(values:, keys:)
+              fractions!(values: values, keys: keys)
+              raise ArgumentError, 'thresholds must be strictly ordered' unless values.values_at(*keys).each_cons(2).all? { |a, b| a > b }
             end
 
             def self.validate_legacy!(policy:, **)
@@ -122,14 +195,14 @@ module Legion
               end
             end
 
-            def self.count!(values:, key:, maximum: nil, **)
+            def self.count!(values:, key:, minimum: 1, maximum: nil, **)
               value = values[key]
-              return if value.is_a?(Integer) && value.positive? && (!maximum || value <= maximum)
+              return if value.is_a?(Integer) && value >= minimum && (!maximum || value <= maximum)
 
-              raise ArgumentError, "#{key} must be a positive integer#{" no greater than #{maximum}" if maximum}"
+              raise ArgumentError, "#{key} must be an integer of at least #{minimum}#{" no greater than #{maximum}" if maximum}"
             end
 
-            private_class_method :validate_legacy!, :phrase?, :positive?, :fractions!, :count!
+            private_class_method :validate_stages!, :weights!, :descending!, :validate_legacy!, :phrase?, :positive?, :fractions!, :count!
           end
         end
       end

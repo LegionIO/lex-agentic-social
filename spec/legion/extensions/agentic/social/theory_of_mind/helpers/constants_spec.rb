@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Constants do
+  let(:defaults) { Legion::Extensions::Agentic::Social.default_settings[:theory_of_mind] }
+
   describe 'PERSPECTIVE_DIMENSIONS' do
     it 'contains 5 dimensions' do
       expect(described_class::PERSPECTIVE_DIMENSIONS.size).to eq(5)
@@ -23,16 +25,16 @@ RSpec.describe Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Const
     end
   end
 
-  describe 'INTENTION_CONFIDENCE_LEVELS' do
+  describe 'intention_confidence_levels' do
     it 'is ordered from highest to lowest' do
-      thresholds = described_class::INTENTION_CONFIDENCE_LEVELS.values
+      thresholds = defaults[:intention_confidence_levels].values
       expect(thresholds).to eq(thresholds.sort.reverse)
     end
   end
 
-  describe 'DESIRE_PRIORITIES' do
+  describe 'desire_priorities' do
     it 'is ordered from highest to lowest' do
-      thresholds = described_class::DESIRE_PRIORITIES.values
+      thresholds = defaults[:desire_priorities].values
       expect(thresholds).to eq(thresholds.sort.reverse)
     end
   end
@@ -47,25 +49,25 @@ RSpec.describe Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Const
     end
   end
 
-  describe 'scalar constants' do
-    it 'has positive MAX_AGENT_MODELS' do
-      expect(described_class::MAX_AGENT_MODELS).to be > 0
+  describe 'scalar defaults' do
+    it 'has positive max_agent_models' do
+      expect(defaults[:max_agent_models]).to be > 0
     end
 
-    it 'has positive MAX_BELIEFS_PER_AGENT' do
-      expect(described_class::MAX_BELIEFS_PER_AGENT).to be > 0
+    it 'has positive max_beliefs_per_agent' do
+      expect(defaults[:max_beliefs_per_agent]).to be > 0
     end
 
-    it 'has BELIEF_DECAY_RATE between 0 and 1' do
-      expect(described_class::BELIEF_DECAY_RATE).to be_between(0.0, 1.0)
+    it 'has belief_decay_rate between 0 and 1' do
+      expect(defaults[:belief_decay_rate]).to be_between(0.0, 1.0)
     end
 
-    it 'has CONFIDENCE_THRESHOLD between 0 and 1' do
-      expect(described_class::CONFIDENCE_THRESHOLD).to be_between(0.0, 1.0)
+    it 'has confidence_threshold between 0 and 1' do
+      expect(defaults[:confidence_threshold]).to be_between(0.0, 1.0)
     end
 
     it 'has a prediction alpha between 0 and 1' do
-      expect(Legion::Extensions::Agentic::Social.default_settings[:theory_of_mind][:prediction_alpha]).to be_between(0.0, 1.0)
+      expect(defaults[:prediction_alpha]).to be_between(0.0, 1.0)
     end
   end
 end

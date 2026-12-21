@@ -1,39 +1,41 @@
 # frozen_string_literal: true
 
 RSpec.describe Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants do
-  describe 'MAX_EVENTS' do
+  let(:defaults) { Legion::Extensions::Agentic::Social.default_settings[:mirror] }
+
+  describe 'max_events' do
     it 'equals 500' do
-      expect(described_class::MAX_EVENTS).to eq(500)
+      expect(defaults[:max_events]).to eq(500)
     end
   end
 
-  describe 'MAX_SIMULATIONS' do
+  describe 'max_simulations' do
     it 'equals 300' do
-      expect(described_class::MAX_SIMULATIONS).to eq(300)
+      expect(defaults[:max_simulations]).to eq(300)
     end
   end
 
-  describe 'DEFAULT_RESONANCE' do
+  describe 'default_resonance' do
     it 'equals 0.5' do
-      expect(described_class::DEFAULT_RESONANCE).to eq(0.5)
+      expect(defaults[:default_resonance]).to eq(0.5)
     end
   end
 
-  describe 'RESONANCE_BOOST' do
+  describe 'resonance_boost' do
     it 'equals 0.1' do
-      expect(described_class::RESONANCE_BOOST).to eq(0.1)
+      expect(defaults[:resonance_boost]).to eq(0.1)
     end
   end
 
-  describe 'RESONANCE_DECAY' do
+  describe 'resonance_decay' do
     it 'equals 0.03' do
-      expect(described_class::RESONANCE_DECAY).to eq(0.03)
+      expect(defaults[:resonance_decay]).to eq(0.03)
     end
   end
 
-  describe 'SIMULATION_CONFIDENCE_DEFAULT' do
+  describe 'simulation_confidence' do
     it 'equals 0.5' do
-      expect(described_class::SIMULATION_CONFIDENCE_DEFAULT).to eq(0.5)
+      expect(defaults[:simulation_confidence]).to eq(0.5)
     end
   end
 
@@ -55,31 +57,31 @@ RSpec.describe Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants d
 
   describe 'RESONANCE_LABELS' do
     it 'maps low values to :minimal' do
-      expect(described_class::RESONANCE_LABELS[(0.0..0.2)]).to eq(:minimal)
+      expect(described_class.label_for(described_class::RESONANCE_LABELS, 0.2)).to eq(:minimal)
     end
 
     it 'maps high values to :deep' do
-      expect(described_class::RESONANCE_LABELS[(0.8..1.0)]).to eq(:deep)
+      expect(described_class.label_for(described_class::RESONANCE_LABELS, 1.0)).to eq(:deep)
     end
   end
 
   describe 'CONFIDENCE_LABELS' do
     it 'maps low values to :uncertain' do
-      expect(described_class::CONFIDENCE_LABELS[(0.0..0.2)]).to eq(:uncertain)
+      expect(described_class.label_for(described_class::CONFIDENCE_LABELS, 0.2)).to eq(:uncertain)
     end
 
     it 'maps high values to :certain' do
-      expect(described_class::CONFIDENCE_LABELS[(0.8..1.0)]).to eq(:certain)
+      expect(described_class.label_for(described_class::CONFIDENCE_LABELS, 1.0)).to eq(:certain)
     end
   end
 
   describe 'EMPATHY_LABELS' do
     it 'maps low values to :detached' do
-      expect(described_class::EMPATHY_LABELS[(0.0..0.2)]).to eq(:detached)
+      expect(described_class.label_for(described_class::EMPATHY_LABELS, 0.2)).to eq(:detached)
     end
 
     it 'maps high values to :immersed' do
-      expect(described_class::EMPATHY_LABELS[(0.8..1.0)]).to eq(:immersed)
+      expect(described_class.label_for(described_class::EMPATHY_LABELS, 1.0)).to eq(:immersed)
     end
   end
 

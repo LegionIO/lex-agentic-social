@@ -68,24 +68,28 @@ module Legion
               end
 
               def model_for(agent_id)
-                @agent_models[agent_id] ||= Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::AgentModel.new(agent_id)
-                trim_models
-                @agent_models[agent_id]
+                policy = Legion::Extensions::Agentic::Social.settings[:theory_of_mind]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.theory_of_mind!(policy: policy)
+                @prediction_mutex.synchronize do
+                  @agent_models[agent_id] ||= Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::AgentModel.new(agent_id)
+                  trim_models(limit: policy[:max_agent_models], keep: agent_id)
+                  @agent_models[agent_id]
+                end
               end
 
-              def update_belief(agent_id:, domain:, content:, confidence:, source: :inference)
+              def update_belief(agent_id:, domain:, content:, confidence:, source: :inference, **)
                 model = model_for(agent_id)
                 model.update_belief(domain: domain, content: content, confidence: confidence, source: source)
                 @dirty = true
               end
 
-              def update_desire(agent_id:, goal:, priority: :medium)
+              def update_desire(agent_id:, goal:, priority: :medium, **)
                 model = model_for(agent_id)
                 model.update_desire(goal: goal, priority: priority)
                 @dirty = true
               end
 
-              def infer_intention(agent_id:, action:, confidence: :possible)
+              def infer_intention(agent_id:, action:, confidence: :possible, **)
                 model = model_for(agent_id)
                 model.update_intention(action: action, confidence: confidence)
                 @dirty = true
@@ -232,12 +236,13 @@ module Legion
                 counts.max - counts.min
               end
 
-              def trim_models
-                excess = @agent_models.size - Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Constants::MAX_AGENT_MODELS
+              def trim_models(limit:, keep:)
+                excess = @agent_models.size - limit
                 return unless excess.positive?
 
-                oldest = @agent_models.keys.min_by(excess) { |key| @agent_models[key].updated_at }
+                oldest = (@agent_models.keys - [keep]).min_by(excess) { |key| @agent_models[key].updated_at }
                 oldest.each { |key| @agent_models.delete(key) }
+                @prediction_log.reject! { |item| oldest.include?(item[:agent_id]) }
               end
 
               def serialize_beliefs(beliefs)

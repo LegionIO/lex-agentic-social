@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/logging'
+require 'legion/extensions/agentic/social/mirror/helpers/mirror_engine'
 
 module Legion
   module Extensions

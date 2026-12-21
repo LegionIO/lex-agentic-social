@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/logging'
+require 'legion/extensions/agentic/social/governance/helpers/proposal'
 
 module Legion
   module Extensions
@@ -17,10 +18,10 @@ module Legion
                   return { error: :invalid_category, valid: Legion::Extensions::Agentic::Social::Governance::Helpers::Layers::PROPOSAL_CATEGORIES }
                 end
 
-                size = council_size || Legion::Extensions::Agentic::Social::Governance::Helpers::Layers::MIN_COUNCIL_SIZE
-                id = proposal_store.create(category: category, description: description,
-                                           proposer: proposer, council_size: size)
-                log.info "[governance] proposal created: id=#{id[0..7]} category=#{category} proposer=#{proposer} council=#{size}"
+                id = proposal_store.create(category: category, description: description, proposer: proposer, council_size: council_size)
+                return { error: :invalid_council_size } unless id
+
+                log.info "[governance] proposal created: id=#{id[0..7]} category=#{category} proposer=#{proposer}"
                 { proposal_id: id, category: category, status: :open }
               end
 
@@ -30,6 +31,8 @@ module Legion
                 when nil
                   log.debug "[governance] vote failed: proposal=#{proposal_id[0..7]} not found or closed"
                   { error: :not_found_or_closed }
+                when :timed_out
+                  { error: :timed_out }
                 when :already_voted
                   log.debug "[governance] vote failed: proposal=#{proposal_id[0..7]} voter=#{voter} already voted"
                   { error: :already_voted }
@@ -52,8 +55,11 @@ module Legion
               end
 
               def timeout_proposals(**)
-                open  = proposal_store.open_proposals
-                timed = open.select { |p| Time.now.utc - p[:created_at] > Legion::Extensions::Agentic::Social::Governance::Helpers::Layers::VOTE_TIMEOUT }
+                open = proposal_store.open_proposals
+                now = Time.now.utc
+                timed = open.select do |proposal|
+                  Legion::Extensions::Agentic::Social::Governance::Helpers::Layers.vote_expired?(proposal: proposal, now: now)
+                end
                 timed.each { |p| proposal_store.resolve_timed_out(p[:proposal_id]) }
                 timed_ids = timed.map { |p| p[:proposal_id] }
                 log.debug "[governance] vote timeout sweep: open=#{open.size} timed_out=#{timed.size}"

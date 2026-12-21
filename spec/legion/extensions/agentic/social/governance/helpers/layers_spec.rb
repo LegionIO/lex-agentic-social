@@ -3,6 +3,8 @@
 require 'legion/extensions/agentic/social/governance/helpers/layers'
 
 RSpec.describe Legion::Extensions::Agentic::Social::Governance::Helpers::Layers do
+  let(:defaults) { Legion::Extensions::Agentic::Social.default_settings[:governance] }
+
   describe 'GOVERNANCE_LAYERS' do
     it 'contains four layers as symbols' do
       expect(described_class::GOVERNANCE_LAYERS.size).to eq(4)
@@ -59,17 +61,17 @@ RSpec.describe Legion::Extensions::Agentic::Social::Governance::Helpers::Layers 
     end
   end
 
-  describe 'numeric constants' do
-    it 'sets MIN_COUNCIL_SIZE to 3' do
-      expect(described_class::MIN_COUNCIL_SIZE).to eq(3)
+  describe 'numeric defaults' do
+    it 'sets min_council_size to 3' do
+      expect(defaults[:min_council_size]).to eq(3)
     end
 
-    it 'sets QUORUM_FRACTION to 0.66' do
-      expect(described_class::QUORUM_FRACTION).to eq(0.66)
+    it 'sets quorum_fraction to 0.66' do
+      expect(defaults[:quorum_fraction]).to eq(0.66)
     end
 
-    it 'sets VOTE_TIMEOUT to 86400' do
-      expect(described_class::VOTE_TIMEOUT).to eq(86_400)
+    it 'sets vote_timeout_seconds to 86400' do
+      expect(defaults[:vote_timeout_seconds]).to eq(86_400)
     end
   end
 

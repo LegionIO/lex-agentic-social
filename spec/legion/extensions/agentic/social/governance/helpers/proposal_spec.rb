@@ -4,7 +4,105 @@ require 'legion/extensions/agentic/social/governance/helpers/layers'
 require 'legion/extensions/agentic/social/governance/helpers/proposal'
 
 RSpec.describe Legion::Extensions::Agentic::Social::Governance::Helpers::Proposal do
+  let(:defaults) { Legion::Extensions::Agentic::Social.default_settings[:governance] }
+
   subject(:proposal_store) { described_class.new }
+
+  describe 'council settings' do
+    let(:policy) { { min_council_size: 5, quorum_fraction: 1.0, vote_timeout_seconds: 30, proposal_load_limit: 10 } }
+    let(:proposal) { { category: :policy_change, description: 'test', proposer: 'peer' } }
+    let(:start) { Time.utc(2026, 12, 21) }
+
+    around do |example|
+      Legion::Settings.with_overlay(extensions: { agentic: { social: { governance: policy } } }) { example.run }
+    end
+
+    before { allow(Time).to receive(:now).and_return(start) }
+
+    it 'enforces the configured council minimum for the client and direct proposal store' do
+      client = Legion::Extensions::Agentic::Social::Governance::Client.new
+      expect(client.create_proposal(**proposal, council_size: 3)).to eq(error: :invalid_council_size)
+      expect(proposal_store.create(**proposal, council_size: 2)).to be_nil
+      id = client.create_proposal(**proposal).fetch(:proposal_id)
+      expect(client.get_proposal(proposal_id: id)[:proposal]).to include(council_size: 5, required_votes: 5)
+      expect(client.validate_action(layer: :human_deliberation)).to include(allowed: false, reason: :requires_human_approval)
+    end
+
+    it 'keeps the original quorum when settings become less restrictive' do
+      id = proposal_store.create(**proposal)
+      policy[:quorum_fraction] = 0.66
+      4.times { |i| expect(proposal_store.vote(id, voter: "v#{i}", approve: true)).to eq(:pending) }
+      expect(proposal_store.vote(id, voter: 'v4', approve: true)).to eq(:approved)
+    end
+
+    it 'rejects late votes and expires pending proposals at the initial or shorter deadline' do
+      client = Legion::Extensions::Agentic::Social::Governance::Client.new
+      early = client.create_proposal(**proposal).fetch(:proposal_id)
+      policy[:vote_timeout_seconds] = 60
+      late = client.create_proposal(**proposal).fetch(:proposal_id)
+      allow(Time).to receive(:now).and_return(start + 30)
+      expect(client.vote_on_proposal(proposal_id: early, voter: 'v', approve: true)).to eq(error: :timed_out)
+      expect(client.get_proposal(proposal_id: early)[:proposal]).to include(status: :timed_out, votes_for: [])
+      policy[:vote_timeout_seconds] = 10
+      expect(client.timeout_proposals).to include(timed_out: 1, timed_out_ids: [late])
+    end
+
+    it 'restores private legacy decisions without reviving a stale open copy or accepting broken rules' do
+      stub_const('Legion::Apollo::Local', Module.new)
+      allow(Legion::Apollo::Local).to receive(:started?).and_return(true)
+      entry = { proposal_id: 'legacy', created_at: start.iso8601, status: :open, council_size: 5, votes_for: [], votes_against: [] }
+      rows = [
+        { access_scope: 'private', content: Legion::JSON.dump(entry.merge(status: :approved)) },
+        { access_scope: 'private', content: Legion::JSON.dump(entry) },
+        { access_scope: 'global', content: Legion::JSON.dump(entry.merge(proposal_id: 'public')) },
+        { access_scope: 'private', content: Legion::JSON.dump(entry.merge(proposal_id: 'broken', vote_timeout_seconds: 'no')) }
+      ]
+      allow(Legion::Apollo::Local).to receive(:query_by_tags).and_return({ success: true, results: rows })
+      expect(proposal_store.proposals.keys).to eq(['legacy'])
+      expect(proposal_store.get('legacy')[:status]).to eq(:approved)
+      expect(proposal_store.open_proposals).to be_empty
+    end
+
+    it 'keeps malformed council data out of logs and allows later valid rows' do
+      store = proposal_store
+      stub_const('Legion::Apollo::Local', Module.new)
+      allow(Legion::Apollo::Local).to receive(:started?).and_return(true)
+      valid = { proposal_id: 'valid', created_at: start.iso8601, status: :open, council_size: 5, votes_for: [], votes_against: [] }
+      rows = [{ access_scope: 'private', content: '{secret proposal' }, { access_scope: 'private', content: Legion::JSON.dump(valid) }]
+      allow(Legion::Apollo::Local).to receive(:query_by_tags).and_return({ success: true, results: rows })
+      expect(store).to receive(:handle_exception).with(an_instance_of(IOError), level: :warn, operation: :decode_proposal,
+                                                       source_class: a_kind_of(String)) do |error|
+        expect(error.message).not_to include('secret proposal')
+        expect(error.cause).to be_nil
+      end
+      expect(store.load_from_apollo).to be(true)
+      expect(store.proposals.keys).to eq(['valid'])
+    end
+
+    it 'round-trips two same-category decisions and keeps private, stable write keys' do
+      storage = {}
+      stub_const('Legion::Apollo::Local', Module.new)
+      allow(Legion::Apollo::Local).to receive(:started?).and_return(true)
+      allow(Legion::Apollo::Local).to receive(:query_by_tags).with(tags: %w[governance proposal], limit: 10) do
+        { success: true, results: storage.values }
+      end
+      allow(Legion::Apollo::Local).to receive(:upsert) do |**entry|
+        expect(entry).to include(access_scope: 'private', identity_principal_id: nil)
+        storage[entry.fetch(:tags)] = entry
+        { success: true }
+      end
+      first = proposal_store.create(**proposal)
+      second = proposal_store.create(**proposal)
+      5.times { |i| proposal_store.vote(first, voter: "v#{i}", approve: true) }
+      expect(storage.size).to eq(2)
+      policy[:vote_timeout_seconds] = 60
+      restored = described_class.new
+      expect(restored.get(first)).to include(status: :approved, required_votes: 5, vote_timeout_seconds: 30)
+      expect(restored.open_proposals.map { |row| row[:proposal_id] }).to eq([second])
+      allow(Time).to receive(:now).and_return(start + 31)
+      expect(restored.vote(second, voter: 'late', approve: true)).to eq(:timed_out)
+    end
+  end
 
   describe '#initialize' do
     it 'starts with an empty proposals hash' do
@@ -37,9 +135,9 @@ RSpec.describe Legion::Extensions::Agentic::Social::Governance::Helpers::Proposa
       expect(proposal_store.proposals[created_id][:proposer]).to eq('agent-1')
     end
 
-    it 'defaults council_size to MIN_COUNCIL_SIZE' do
+    it 'defaults council_size to min_council_size' do
       expect(proposal_store.proposals[created_id][:council_size])
-        .to eq(Legion::Extensions::Agentic::Social::Governance::Helpers::Layers::MIN_COUNCIL_SIZE)
+        .to eq(defaults[:min_council_size])
     end
 
     it 'uses the provided council_size when specified' do

@@ -28,38 +28,15 @@ module Legion
 
               # Reputation dimensions
               REPUTATION_DIMENSIONS = {
-                reliability: { weight: 0.25, description: 'Follows through on commitments' },
-                competence:  { weight: 0.25, description: 'Quality of work output' },
-                benevolence: { weight: 0.20, description: 'Acts in others interests' },
-                integrity:   { weight: 0.15, description: 'Consistency between words and actions' },
-                influence:   { weight: 0.15, description: 'Ability to shape group direction' }
+                reliability: { description: 'Follows through on commitments' }.freeze,
+                competence:  { description: 'Quality of work output' }.freeze,
+                benevolence: { description: 'Acts in others interests' }.freeze,
+                integrity:   { description: 'Consistency between words and actions' }.freeze,
+                influence:   { description: 'Ability to shape group direction' }.freeze
               }.freeze
 
-              # EMA alpha for reputation updates
-              REPUTATION_ALPHA = 0.1
-
-              # Social standing thresholds
-              STANDING_LEVELS = {
-                exemplary:  0.8,
-                respected:  0.6,
-                neutral:    0.4,
-                marginal:   0.2,
-                ostracized: 0.0
-              }.freeze
-
-              # Group cohesion thresholds
-              COHESION_LEVELS = {
-                tight:     0.7,
-                moderate:  0.5,
-                loose:     0.3,
-                fractured: 0.0
-              }.freeze
-
-              # Maximum tracked groups
-              MAX_GROUPS = 20
-
-              # Maximum members per group
-              MAX_GROUP_MEMBERS = 50
+              STANDING_LEVELS = %i[exemplary respected neutral marginal ostracized].freeze
+              COHESION_LEVELS = %i[tight moderate loose fractured].freeze
 
               # Social norms violation types
               NORM_VIOLATIONS = %i[
@@ -69,12 +46,6 @@ module Legion
                 dominance_abuse
                 exclusion
               ].freeze
-
-              # Reciprocity tracking window
-              RECIPROCITY_WINDOW = 50
-
-              # Social influence decay rate
-              INFLUENCE_DECAY = 0.02
             end
           end
         end

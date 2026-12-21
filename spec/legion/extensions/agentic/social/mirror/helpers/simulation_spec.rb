@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 RSpec.describe Legion::Extensions::Agentic::Social::Mirror::Helpers::Simulation do
+  let(:defaults) { Legion::Extensions::Agentic::Social.default_settings[:mirror] }
+
   let(:event_id) { 'event-uuid-001' }
   let(:outcome)  { { action_type: :communication, predicted_intent: :inform_or_persuade } }
 
@@ -44,17 +46,17 @@ RSpec.describe Legion::Extensions::Agentic::Social::Mirror::Helpers::Simulation 
       expect(sim.simulated_at).to be_a(Time)
     end
 
-    it 'uses SIMULATION_CONFIDENCE_DEFAULT when confidence not given' do
+    it 'uses simulation_confidence when confidence not given' do
       s = described_class.new(event_id: 'x', simulated_outcome: {})
       expect(s.confidence).to eq(
-        Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants::SIMULATION_CONFIDENCE_DEFAULT
+        defaults[:simulation_confidence]
       )
     end
 
-    it 'uses DEFAULT_RESONANCE when emotional_resonance not given' do
+    it 'uses default_resonance when emotional_resonance not given' do
       s = described_class.new(event_id: 'x', simulated_outcome: {})
       expect(s.emotional_resonance).to eq(
-        Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants::DEFAULT_RESONANCE
+        defaults[:default_resonance]
       )
     end
   end

@@ -1,16 +1,7 @@
 # frozen_string_literal: true
 
-module Legion
-  module Extensions
-    module Actors
-      class Every; end # rubocop:disable Lint/EmptyClass
-    end
-  end
-end
-
-$LOADED_FEATURES << 'legion/extensions/actors/every'
-
-require_relative '../../../../../../../lib/legion/extensions/agentic/social/governance/actors/vote_timeout'
+require 'spec_helper'
+require 'legion/extensions/agentic/social/governance/actors/vote_timeout'
 
 RSpec.describe Legion::Extensions::Agentic::Social::Governance::Actor::VoteTimeout do
   subject(:actor) { described_class.new }
