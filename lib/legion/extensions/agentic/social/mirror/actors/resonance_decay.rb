@@ -10,7 +10,7 @@ module Legion
           module Actor
             class ResonanceDecay < Legion::Extensions::Actors::Every
               def runner_class
-                Legion::Extensions::Agentic::Social::Mirror::Client
+                Legion::Extensions::Agentic::Social::Mirror::Runners::Resonance
               end
 
               def runner_function

@@ -51,12 +51,10 @@ module Legion
 
               private
 
-              # mirror_engine is provided by Mirror::Client, which initializes
-              # @mirror_engine once in its constructor and exposes it via attr_reader.
-              # All three runner modules (Observe, Simulate, Resonance) share that
-              # single engine instance through the Client, ensuring state is not isolated.
-              def mirror_engine
-                @mirror_engine ||= Helpers::MirrorEngine.new
+              def mirror_engine(**)
+                return Legion::Extensions::Agentic::Social::Mirror::Helpers::MirrorEngine.hosted if is_a?(Module)
+
+                @mirror_engine ||= Legion::Extensions::Agentic::Social::Mirror::Helpers::MirrorEngine.new
               end
             end
           end

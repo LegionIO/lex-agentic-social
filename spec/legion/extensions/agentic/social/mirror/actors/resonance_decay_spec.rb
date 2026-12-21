@@ -21,8 +21,23 @@ RSpec.describe Legion::Extensions::Agentic::Social::Mirror::Actor::ResonanceDeca
   subject(:actor) { described_class.new }
 
   describe '#runner_class' do
-    it 'returns Mirror::Client' do
-      expect(actor.runner_class).to eq(Legion::Extensions::Agentic::Social::Mirror::Client)
+    it 'targets the resonance runner module' do
+      expect(actor.runner_class).to eq(Legion::Extensions::Agentic::Social::Mirror::Runners::Resonance)
+    end
+
+    it 'decays a hosted simulation without changing a client session' do
+      observe = Legion::Extensions::Agentic::Social::Mirror::Runners::Observe.dup
+      simulate = Legion::Extensions::Agentic::Social::Mirror::Runners::Simulate.dup
+      target = actor.runner_class.dup
+      [observe, simulate, target].each { |runner| runner.extend(runner) }
+      client = Legion::Extensions::Agentic::Social::Mirror::Client.new
+      event = observe.observe_action(agent_id: 'scheduled', action_type: :communication)
+      expect(simulate.simulate_action(event_id: event.dig(:event, :id))[:success]).to be(true)
+      before = target.empathic_resonance(agent_id: 'scheduled')[:resonance]
+
+      result = target.public_send(actor.runner_function)
+      expect(result[:resonances].fetch('scheduled')).to be < before
+      expect(client.resonance_summary[:total]).to eq(0)
     end
   end
 

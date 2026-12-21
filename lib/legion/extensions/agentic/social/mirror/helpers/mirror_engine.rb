@@ -19,6 +19,15 @@ module Legion
 
               attr_reader :events, :simulations, :resonance_map
 
+              # The host invokes Observe, Simulate and Resonance on three separate modules.
+              # Standalone clients continue to construct their own engine.
+              HOSTED_LOCK = Mutex.new
+              private_constant :HOSTED_LOCK
+
+              def self.hosted(**)
+                @hosted || HOSTED_LOCK.synchronize { @hosted ||= new }
+              end
+
               def initialize
                 @events        = []
                 @simulations   = []
@@ -75,7 +84,7 @@ module Legion
               end
 
               def decay_all_resonances
-                @resonance_map.each_key { |agent_id| decay_resonance(agent_id) }
+                known_agents.each { |agent_id| decay_resonance(agent_id) }
               end
 
               def simulation_accuracy_for(agent_id)

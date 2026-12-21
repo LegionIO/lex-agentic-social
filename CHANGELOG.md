@@ -2,6 +2,9 @@
 
 ## [0.2.3] - 2026-12-18
 
+### Fixed
+- Run scheduled resonance decay on the Resonance runner. Hosted Mirror runners share observations and simulations so the timer decays their state. Each standalone client retains its own engine.
+
 ### Dependencies
 - Require `legion-logging` 1.5.0 or later for native exception reporting in standalone and hosted use.
 - Require `legion-settings` 1.4.5 or later for nested extension settings and partial defaults.

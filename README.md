@@ -110,7 +110,7 @@ The gem defines nine periodic actors.
 - `Legion::Extensions::Agentic::Social::Governance::Actor::VoteTimeout` — every 300s, times out expired proposals
 - `Legion::Extensions::Agentic::Social::JointAttention::Actor::Decay` — every 120s, decays joint attention focus
 - `Legion::Extensions::Agentic::Social::Mentalizing::Actor::Decay` — every 300s, decays mentalizing model confidence
-- `Legion::Extensions::Agentic::Social::Mirror::Actor::ResonanceDecay` — every 120s, decays resonance on observed actions
+- `Legion::Extensions::Agentic::Social::Mirror::Actor::ResonanceDecay` — every 120s, reduces resonance in the engine shared by the hosted Observe, Simulate and Resonance runners. Each standalone `Mirror::Client` has its own engine and can call `decay_resonances` directly.
 - `Legion::Extensions::Agentic::Social::MirrorSystem::Actor::Decay` — every 120s, decays mirror system activation
 - `Legion::Extensions::Agentic::Social::Trust::Actor::Decay` — every 300s, decays all trust scores
 
