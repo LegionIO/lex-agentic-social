@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/agentic/social/helpers/settings_validation'
+require 'legion/logging'
 
 module Legion
   module Extensions
@@ -10,6 +11,8 @@ module Legion
         # owns the verified relationship, applied exposures and consent history.
         # This policy never stores the question, contacts anyone or grants tools.
         module Initiative
+          extend Legion::Logging::Helper
+
           DAY = 86_400
           MAX_HISTORY = 128
           GLOBAL = %w[withdrawn re_enabled].freeze
@@ -20,6 +23,20 @@ module Legion
           module_function
 
           def evaluate(agent_id: nil, identity: nil, hypothesis: nil, history: nil, enabled: false, now: nil, **)
+            started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+            log.debug("Clarification enabled=#{enabled == true} history=#{history.is_a?(Array) ? history.length : :missing}")
+            result = eligibility(agent_id: agent_id, identity: identity, hypothesis: hypothesis, history: history, enabled: enabled, now: now)
+            elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+            message = "Clarification eligible=#{result[:eligible]} reason=#{result[:reason]} duration_ms=#{elapsed_ms.round(3)}"
+            if result[:reason] == :invalid
+              log.warn(message)
+            else
+              log.info(message)
+            end
+            result
+          end
+
+          def eligibility(agent_id:, identity:, hypothesis:, history:, enabled:, now:, **)
             return decision(reason: :disabled) unless enabled == true
             return decision(reason: :invalid) unless valid_agent?(value: agent_id) && digest?(value: identity)
             return decision(reason: :invalid) unless valid_history?(history: history, now: now)
@@ -38,6 +55,7 @@ module Legion
 
             decision(reason: :confirm)
           end
+          private_class_method :eligibility
 
           def valid_history?(history:, now:, **)
             return false unless nonnegative?(value: now) && history.is_a?(Array) && history.size <= MAX_HISTORY

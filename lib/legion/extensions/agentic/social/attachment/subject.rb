@@ -2,6 +2,7 @@
 
 require 'digest/sha2'
 require 'legion/json'
+require 'legion/logging'
 require 'legion/extensions/agentic/social/attachment/helpers/attachment_model'
 
 module Legion
@@ -12,6 +13,8 @@ module Legion
           # A host supplies a verified counterpart, installation and current
           # relationship scope. Nothing here selects or authorizes a partner.
           class Subject
+            extend Legion::Logging::Helper
+
             DIGEST = /\A[0-9a-f]{64}\z/
             FIELDS = %i[scope subject last_event last_channel model].freeze
             MODEL_FIELDS = %i[attachment_strength attachment_style bond_stage separation_tolerance interaction_count].freeze
@@ -37,11 +40,12 @@ module Legion
             end
 
             def self.valid_snapshot?(snapshot:, scope:, **)
-              return false unless snapshot.is_a?(Hash) && (snapshot.keys - FIELDS).empty? && snapshot[:scope] == scope
-              return false unless %i[scope subject last_event].all? { |field| digest?(value: snapshot[field]) }
-              return false unless snapshot[:last_channel].nil? || digest?(value: snapshot[:last_channel])
-
-              valid_model?(model: snapshot[:model])
+              valid = snapshot.is_a?(Hash) && (snapshot.keys - FIELDS).empty? && snapshot[:scope] == scope &&
+                      %i[scope subject last_event].all? { |field| digest?(value: snapshot[field]) } &&
+                      (snapshot[:last_channel].nil? || digest?(value: snapshot[:last_channel])) &&
+                      valid_model?(model: snapshot[:model])
+              log.warn('Attachment snapshot rejected reason=invalid_snapshot') unless valid
+              valid
             end
 
             def self.valid_model?(model:, **)

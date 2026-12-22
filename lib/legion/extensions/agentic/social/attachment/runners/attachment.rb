@@ -24,19 +24,31 @@ module Legion
 
               def update_attachment(tick_results: {}, human_observations: [], identity: nil, agent_id: nil, subject: nil, snapshot: nil,
                                     event_id: nil, **contact)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+                log.debug("[attachment] action=#{__method__} scoped=#{!subject.nil?} snapshot=#{!snapshot.nil?}")
                 if subject || snapshot || event_id
-                  unless subject.is_a?(Legion::Extensions::Agentic::Social::Attachment::Subject) && subject.matches?(identity: identity, agent_id: agent_id)
+                  unless matching_subject?(subject: subject, identity: identity, agent_id: agent_id)
+                    log.warn("[attachment] action=#{__method__} reason=unverified_subject")
                     return { success: false, agents_updated: 0, reason: :unverified_subject }
                   end
 
                   result = subject.accept(snapshot: snapshot, event_id: event_id, channel_id: contact[:channel_id], direct_address: contact[:direct_address])
+                  elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                  if result
+                    log.info("[attachment] action=#{__method__} agents_updated=#{result[:agents_updated]} duration_ms=#{elapsed_ms.round(3)}")
+                  else
+                    log.warn("[attachment] action=#{__method__} reason=invalid_snapshot duration_ms=#{elapsed_ms.round(3)}")
+                  end
                   return result || { success: false, agents_updated: 0, reason: :invalid_snapshot }
                 end
 
                 policy = Legion::Extensions::Agentic::Social.settings[:attachment]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.attachment!(policy: policy)
                 agents = collect_agent_ids(tick_results, human_observations)
-                return { agents_updated: 0 } if agents.empty?
+                if agents.empty?
+                  log.debug("[attachment] action=#{__method__} agents_updated=0")
+                  return { agents_updated: 0 }
+                end
 
                 agents.each do |agent_id|
                   model = attachment_store.get_or_create(agent_id)
@@ -46,24 +58,73 @@ module Legion
                   model.derive_style!(extract_style_signals(agent_id, human_observations))
                 end
 
-                { agents_updated: agents.size, models: agents.map { |id| attachment_store.get(id)&.to_h } }
+                reply = { agents_updated: agents.size, models: agents.map { |id| attachment_store.get(id)&.to_h } }
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.info("[attachment] action=#{__method__} agents_updated=#{agents.size} duration_ms=#{elapsed_ms.round(3)}")
+                reply
               end
 
               def reflect_on_bonds(identity: nil, agent_id: nil, subject: nil, snapshot: nil, pattern: nil, min_intervals: nil, now: Time.now.utc, **)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+                log.debug("[attachment] action=#{__method__} scoped=#{!subject.nil?} pattern=#{!pattern.nil?}")
                 if subject || snapshot || pattern
-                  unless subject.is_a?(Legion::Extensions::Agentic::Social::Attachment::Subject) && subject.matches?(identity: identity, agent_id: agent_id)
+                  unless matching_subject?(subject: subject, identity: identity, agent_id: agent_id)
+                    log.warn("[attachment] action=#{__method__} reason=unverified_subject")
                     return { success: false, status: :unavailable, reason: :unverified_subject }
                   end
 
                   model = subject.restore(snapshot: snapshot)
-                  return { success: false, status: :unavailable, reason: :unverified_snapshot } unless model
+                  unless model
+                    log.warn("[attachment] action=#{__method__} reason=unverified_snapshot")
+                    return { success: false, status: :unavailable, reason: :unverified_snapshot }
+                  end
 
                   bond = bond_reflection(model: model, patterns: {}, arc: {})
                   bond[:interaction_count] = model.interaction_count
                   bond[:absence_exceeds_pattern] = subject.gap_exceeded?(snapshot: snapshot, pattern: pattern, min_intervals: min_intervals, now: now)
+                  elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                  log.info("[attachment] action=#{__method__} bonds_reflected=1 gap_exceeded=#{bond[:absence_exceeds_pattern]} " \
+                           "duration_ms=#{elapsed_ms.round(3)}")
                   return { success: true, bonds_reflected: 1, partner_bond: bond }
                 end
 
+                result = stored_reflection(identity: identity, agent_id: agent_id)
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                if result[:success] == false
+                  log.warn("[attachment] action=#{__method__} reason=#{result[:reason] || result[:error]} duration_ms=#{elapsed_ms.round(3)}")
+                else
+                  log.info("[attachment] action=#{__method__} bonds_reflected=#{result[:bonds_reflected]} duration_ms=#{elapsed_ms.round(3)}")
+                end
+                result
+              rescue Legion::JSON::ParseError, IOError, SystemCallError, Timeout::Error, Sequel::Error => e
+                failure = IOError.new('Bond reflection unavailable')
+                frame = caller_locations(0, 1).first
+                failure.set_backtrace(["#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'"])
+                handle_exception(failure, level: :warn, operation: :reflect_on_bonds, source_class: e.class.name)
+                { success: false, status: :unavailable, reason: :reflection_unavailable, error: :reflection_unavailable }
+              end
+
+              def attachment_stats(**)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+                log.debug("[attachment] action=#{__method__} source=attachment_store")
+                partner_id    = resolve_partner_id
+                partner_model = attachment_store.get(partner_id) if partner_id
+                reply = {
+                  bonds_tracked: attachment_store.all_models.size,
+                  partner_bond:  partner_model&.to_h
+                }
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.info("[attachment] action=#{__method__} bonds=#{reply[:bonds_tracked]} duration_ms=#{elapsed_ms.round(3)}")
+                reply
+              end
+
+              private
+
+              def matching_subject?(subject:, identity:, agent_id:)
+                subject.is_a?(Legion::Extensions::Agentic::Social::Attachment::Subject) && subject.matches?(identity: identity, agent_id: agent_id)
+              end
+
+              def stored_reflection(identity:, agent_id:)
                 store = apollo_local_store
                 return { success: false, error: :no_store } unless store
 
@@ -80,24 +141,7 @@ module Legion
                 end
 
                 { bonds_reflected: 1, partner_bond: bond_reflection(model: model, patterns: patterns, arc: arc) }
-              rescue Legion::JSON::ParseError, IOError, SystemCallError, Timeout::Error, Sequel::Error => e
-                failure = IOError.new('Bond reflection unavailable')
-                frame = caller_locations(0, 1).first
-                failure.set_backtrace(["#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'"])
-                handle_exception(failure, level: :warn, operation: :reflect_on_bonds, source_class: e.class.name)
-                { success: false, status: :unavailable, reason: :reflection_unavailable, error: :reflection_unavailable }
               end
-
-              def attachment_stats(**)
-                partner_id    = resolve_partner_id
-                partner_model = attachment_store.get(partner_id) if partner_id
-                {
-                  bonds_tracked: attachment_store.all_models.size,
-                  partner_bond:  partner_model&.to_h
-                }
-              end
-
-              private
 
               def attachment_store
                 @attachment_store ||= Legion::Extensions::Agentic::Social::Attachment::Helpers::AttachmentStore.new

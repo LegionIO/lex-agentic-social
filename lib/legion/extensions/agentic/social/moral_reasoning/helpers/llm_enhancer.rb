@@ -23,7 +23,12 @@ module Legion
               module_function
 
               def evaluate_action(action:, description:, foundations:, **)
-                return unless llm_connected?
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+                unless llm_connected?
+                  log.debug("[moral_reasoning] inference skipped action=#{__method__} reason=unavailable")
+                  return
+                end
+                log.debug("[moral_reasoning] inference action=#{__method__} tools=false")
 
                 prompt = build_evaluate_action_prompt(action: action, description: description, foundations: foundations)
                 response = llm_chat(
@@ -31,16 +36,31 @@ module Legion
                   caller: { extension: 'lex-agentic-social', mode: :moral_reasoning },
                   debate: false, tools: [], tool_choice: { mode: :none }
                 )
-                return unless completed?(response: response)
+                unless completed?(response: response)
+                  log.warn("[moral_reasoning] inference action=#{__method__} reason=incomplete_response")
+                  return
+                end
 
-                parse_evaluate_action_response(text: response.message[:content])
+                result = parse_evaluate_action_response(text: response.message[:content])
+                duration = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                if result
+                  log.info("[moral_reasoning] inference action=#{__method__} result=parsed duration_ms=#{duration.round(3)}")
+                else
+                  log.warn("[moral_reasoning] inference action=#{__method__} reason=invalid_output duration_ms=#{duration.round(3)}")
+                end
+                result
               rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
                 handle_exception(e, level: :warn, operation: :evaluate_action)
                 nil
               end
 
               def resolve_dilemma(dilemma_description:, options:, framework:, **)
-                return unless llm_connected?
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+                unless llm_connected?
+                  log.debug("[moral_reasoning] inference skipped action=#{__method__} reason=unavailable")
+                  return
+                end
+                log.debug("[moral_reasoning] inference action=#{__method__} tools=false")
 
                 prompt = build_resolve_dilemma_prompt(dilemma_description: dilemma_description, options: options, framework: framework)
                 response = llm_chat(
@@ -48,9 +68,19 @@ module Legion
                   caller: { extension: 'lex-agentic-social', mode: :moral_reasoning },
                   debate: false, tools: [], tool_choice: { mode: :none }
                 )
-                return unless completed?(response: response)
+                unless completed?(response: response)
+                  log.warn("[moral_reasoning] inference action=#{__method__} reason=incomplete_response")
+                  return
+                end
 
-                parse_resolve_dilemma_response(text: response.message[:content], options: options)
+                result = parse_resolve_dilemma_response(text: response.message[:content], options: options)
+                duration = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                if result
+                  log.info("[moral_reasoning] inference action=#{__method__} result=parsed duration_ms=#{duration.round(3)}")
+                else
+                  log.warn("[moral_reasoning] inference action=#{__method__} reason=invalid_output duration_ms=#{duration.round(3)}")
+                end
+                result
               rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
                 handle_exception(e, level: :warn, operation: :resolve_dilemma)
                 nil

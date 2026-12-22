@@ -3,6 +3,7 @@
 ## [0.2.4] - 2026-12-22
 
 ### Added
+- Report social decisions, timer intervals, runner outcomes and elapsed milliseconds through Legion logging. Distinguish new feedback from replay, invalid evidence and incomplete inference.
 - Accept a verified counterpart and an installation as distinct inputs. Rebuild each attachment from its relationship and project snapshot without updating shared runner state.
 - Compare the latest confirmed contact against that scope's observed intervals. Missing, stale and insufficient evidence cannot establish an unusual gap.
 - Ask whether to consult an already authorized reference for a supported open need, subject to the existing clarification controls. The answer cannot grant access.

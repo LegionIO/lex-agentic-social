@@ -21,7 +21,9 @@ module Legion
               def time
                 policy = Legion::Extensions::Agentic::Social.settings[:trust]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.trust!(policy: policy)
-                policy[:decay_interval_seconds]
+                seconds = policy[:decay_interval_seconds]
+                log.debug("Timer function=#{runner_function} interval_seconds=#{seconds}")
+                seconds
               end
 
               def run_now?

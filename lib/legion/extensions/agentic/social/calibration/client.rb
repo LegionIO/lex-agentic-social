@@ -18,14 +18,27 @@ module Legion
             # In-process only. The host has already recorded the actual delivery
             # and classified one direct human reply before committing its claim.
             def apply_claimed_feedback(identity:, agent_id:, receipt_id:, sequence:, advisory_types:, feedback:, applied:, **)
-              return { success: false, reason: :invalid_claim } unless applied.is_a?(Hash) && identity && agent_id
+              started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+              log.debug("[calibration] action=#{__method__} applied=#{applied.is_a?(Hash)}")
+              unless applied.is_a?(Hash) && identity && agent_id
+                log.warn("[calibration] action=#{__method__} reason=invalid_claim")
+                return { success: false, reason: :invalid_claim }
+              end
 
               error = scope_error({ identity: identity, agent_id: agent_id }, applied)
-              return { success: false, reason: error } if error
+              if error
+                log.warn("[calibration] action=#{__method__} reason=#{error}")
+                return { success: false, reason: error }
+              end
 
-              calibration_store(identity: identity, agent_id: agent_id).apply_claimed_feedback(
+              reply = calibration_store(identity: identity, agent_id: agent_id).apply_claimed_feedback(
                 receipt_id: receipt_id, sequence: sequence, advisory_types: advisory_types, feedback: feedback, applied: applied
               )
+              elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+              log.warn("[calibration] action=#{__method__} reason=#{reply[:reason]}") unless reply[:success]
+              log.info("[calibration] action=#{__method__} accepted=#{reply[:success]} replayed=#{reply[:replayed] == true} " \
+                       "duration_ms=#{elapsed_ms.round(3)}")
+              reply
             end
           end
         end

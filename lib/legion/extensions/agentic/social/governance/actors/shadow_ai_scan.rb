@@ -17,7 +17,9 @@ module Legion
               def time
                 policy = Legion::Extensions::Agentic::Social.settings[:governance]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.governance!(policy: policy)
-                policy[:scan_interval_seconds]
+                seconds = policy[:scan_interval_seconds]
+                log.debug("Timer function=#{function} interval_seconds=#{seconds}")
+                seconds
               end
             end
           end

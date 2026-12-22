@@ -15,8 +15,11 @@ RSpec.describe Legion::Extensions::Agentic::Social::Consent::Actor::TierEvaluati
   end
 
   it 'does not change an eligible tier on default discovery or a queued tick, while manual evaluation remains available' do
+    logger = instance_spy(Legion::Logging::TaggedLogger)
+    allow(actor).to receive(:log).and_return(logger)
     eligible_domain(domain: 'sample')
     expect { actor.skip_or_run { client.evaluate_and_apply_tiers } }.not_to(change { client.consent_status(domain: 'sample') })
+    expect(logger).to have_received(:debug).with(include('skipped reason=disabled'))
     expect(actor).not_to be_enabled
     expect(client.evaluate_and_apply_tiers).to include(applied_promotions: 1)
     expect(client.check_consent(domain: 'sample')).to include(tier: :act_notify, allowed: false)

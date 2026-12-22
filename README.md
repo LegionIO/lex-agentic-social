@@ -185,6 +185,18 @@ Social requires Ruby 3.4 or later, `legion-data` 1.11.12 or later and `legion-ll
 gem 'lex-agentic-social'
 ```
 
+## Runtime logs
+
+The extension uses Legion’s logger and the current request or task context.
+Debug events show timer intervals and decision inputs such as evidence counts.
+Info events include the runner action, outcome and monotonic `duration_ms`.
+The calibration client reports whether a claim was accepted and whether it
+replayed an existing result. A replay adds no second weight change.
+
+Warnings identify rejected scope, malformed evidence, failed lookups and
+incomplete model responses. A disabled consent timer and an ordinary
+clarification cooldown are expected decisions.
+
 ## Development
 
 The Gemfile uses sibling checkouts of Data, LLM, MCP and the LLM extension when present. Pull request checks use the same pinned LLM revision for CI and security while the keyword chat helper awaits publication. Other installations resolve the gemspec dependencies from RubyGems.

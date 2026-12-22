@@ -1,12 +1,15 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/agentic/social/helpers/settings_validation'
+require 'legion/logging'
 
 module Legion
   module Extensions
     module Agentic
       module Social
         module Calibration
+          extend Legion::Logging::Helper
+
           # Classify only a short, direct human reply. A match describes the
           # reply's intent. Ownership, correlation and permission are separate.
           module Feedback
@@ -84,9 +87,14 @@ module Legion
           end
 
           def self.feedback(content: nil, source_type: :human_direct, content_type: :text, **metadata)
-            Legion::Extensions::Agentic::Social::Calibration::Feedback.classify(
+            started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+            log.debug("Feedback classification text=#{content.is_a?(String)}")
+            decision = Legion::Extensions::Agentic::Social::Calibration::Feedback.classify(
               content: content, source_type: source_type, content_type: content_type, **metadata
             )
+            elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+            log.info("Feedback classified decision=#{decision} duration_ms=#{elapsed_ms.round(3)}")
+            decision
           end
         end
       end

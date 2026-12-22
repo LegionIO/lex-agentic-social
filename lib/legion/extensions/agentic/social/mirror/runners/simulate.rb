@@ -14,11 +14,14 @@ module Legion
               include Legion::Logging::Helper
 
               def simulate_action(event_id:, confidence: nil, engine: nil, **)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+                log.debug("[mirror] action=#{__method__} custom_engine=#{!engine.nil?}")
                 eng = engine || mirror_engine
 
                 event = eng.events.find { |e| e.id == event_id }
                 unless event
                   log.debug "[cognitive_mirror] simulate_action: event_id=#{event_id} not found"
+                  log.warn("[mirror] action=#{__method__} reason=event_not_found")
                   return { success: false, error: 'event not found', event_id: event_id }
                 end
 
@@ -31,26 +34,40 @@ module Legion
                 log.debug "[cognitive_mirror] simulated event=#{event_id} " \
                           "confidence_tier=#{confidence_label} resonance=#{sim.emotional_resonance.round(3)}"
 
-                { success: true, simulation: sim.to_h, confidence_tier: confidence_label }
+                reply = { success: true, simulation: sim.to_h, confidence_tier: confidence_label }
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.info("[mirror] action=#{__method__} confidence_tier=#{confidence_label} duration_ms=#{elapsed_ms.round(3)}")
+                reply
               end
 
               def record_simulation_accuracy(simulation_id:, accuracy:, engine: nil, **)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+                log.debug("[mirror] action=#{__method__} custom_engine=#{!engine.nil?}")
                 eng = engine || mirror_engine
                 recorded = eng.record_accuracy(simulation_id, accuracy)
 
                 unless recorded
                   log.debug "[cognitive_mirror] record_accuracy: simulation_id=#{simulation_id} not found"
+                  log.warn("[mirror] action=#{__method__} reason=simulation_not_found")
                   return { success: false, error: 'simulation not found', simulation_id: simulation_id }
                 end
 
                 log.debug "[cognitive_mirror] accuracy recorded simulation=#{simulation_id} score=#{accuracy}"
-                { success: true, simulation_id: simulation_id, accuracy: accuracy.to_f.clamp(0.0, 1.0) }
+                reply = { success: true, simulation_id: simulation_id, accuracy: accuracy.to_f.clamp(0.0, 1.0) }
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.info("[mirror] action=#{__method__} accuracy=#{reply[:accuracy]} duration_ms=#{elapsed_ms.round(3)}")
+                reply
               end
 
               def simulation_history(limit: nil, engine: nil, **)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+                log.debug("[mirror] action=#{__method__} custom_engine=#{!engine.nil?}")
                 eng = engine || mirror_engine
                 history = eng.simulation_history(limit: limit)
-                { success: true, simulations: history, count: history.size }
+                reply = { success: true, simulations: history, count: history.size }
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.info("[mirror] action=#{__method__} count=#{reply[:count]} duration_ms=#{elapsed_ms.round(3)}")
+                reply
               end
 
               private

@@ -285,6 +285,19 @@ RSpec.describe Legion::Extensions::Agentic::Social::Calibration::Helpers::Calibr
         expect(results.count { |row| row[:replayed] }).to eq(3)
         expect(client.calibration_stats(**scope)[:history_counts]).to eq('format_adjustment' => 1)
       end
+
+      it 'reports a new credit separately from replay and conflicting evidence' do
+        client = Legion::Extensions::Agentic::Social::Calibration::Client.new
+        logger = instance_spy(Legion::Logging::TaggedLogger)
+        allow(client).to receive(:log).and_return(logger)
+        2.times { client.apply_claimed_feedback(**scope, **claim) }
+        conflict = client.apply_claimed_feedback(**scope, **claim, feedback: :negative)
+        expect(conflict).to include(success: false, reason: :receipt_conflict)
+        expect(logger).to have_received(:info).with(include('accepted=true replayed=false duration_ms=')).once
+        expect(logger).to have_received(:info).with(include('accepted=true replayed=true duration_ms=')).once
+        expect(logger).to have_received(:warn).with(include('reason=receipt_conflict'))
+        expect(logger).not_to have_received(:info).with(include(claim[:receipt_id]))
+      end
     end
 
     it 'requires a delivered application on the intended scope' do

@@ -22,12 +22,17 @@ module Legion
               # Older Every implementations start scheduling in initialize,
               # before discovery checks the actor predicate.
               def initialize(**)
-                super if enabled?
+                active = enabled?
+                log.debug("Consent evaluation enabled=#{active}")
+                super if active
               end
 
               # An already scheduled timer can outlive a settings reload.
               def skip_or_run(...)
-                super if enabled?
+                return super if enabled?
+
+                log.debug('Consent evaluation skipped reason=disabled')
+                nil
               end
 
               def runner_class
@@ -41,7 +46,9 @@ module Legion
               def time
                 policy = Legion::Extensions::Agentic::Social.settings[:consent]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.consent!(policy: policy)
-                policy[:evaluation_interval_seconds]
+                seconds = policy[:evaluation_interval_seconds]
+                log.debug("Timer function=#{runner_function} interval_seconds=#{seconds}")
+                seconds
               end
 
               def run_now?

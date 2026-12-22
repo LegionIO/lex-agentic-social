@@ -22,7 +22,12 @@ module Legion
               module_function
 
               def suggest_resolution(description:, severity:, exchanges:, **)
-                return unless llm_connected?
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+                unless llm_connected?
+                  log.debug("[conflict] inference skipped action=#{__method__} reason=unavailable")
+                  return
+                end
+                log.debug("[conflict] inference action=#{__method__} tools=false")
 
                 prompt = build_suggest_resolution_prompt(description: description, severity: severity, exchanges: exchanges)
                 response = llm_chat(
@@ -30,16 +35,31 @@ module Legion
                   caller: { extension: 'lex-agentic-social', mode: :conflict },
                   debate: false, tools: [], tool_choice: { mode: :none }
                 )
-                return unless completed?(response: response)
+                unless completed?(response: response)
+                  log.warn("[conflict] inference action=#{__method__} reason=incomplete_response")
+                  return
+                end
 
-                parse_suggest_resolution_response(text: response.message[:content])
+                result = parse_suggest_resolution_response(text: response.message[:content])
+                duration = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                if result
+                  log.info("[conflict] inference action=#{__method__} result=parsed duration_ms=#{duration.round(3)}")
+                else
+                  log.warn("[conflict] inference action=#{__method__} reason=invalid_output duration_ms=#{duration.round(3)}")
+                end
+                result
               rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
                 handle_exception(e, level: :warn, operation: :suggest_resolution)
                 nil
               end
 
               def analyze_stale_conflict(description:, severity:, age_hours:, exchange_count:, **)
-                return unless llm_connected?
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+                unless llm_connected?
+                  log.debug("[conflict] inference skipped action=#{__method__} reason=unavailable")
+                  return
+                end
+                log.debug("[conflict] inference action=#{__method__} tools=false")
 
                 prompt = build_analyze_stale_conflict_prompt(
                   description:    description,
@@ -52,9 +72,19 @@ module Legion
                   caller: { extension: 'lex-agentic-social', mode: :conflict },
                   debate: false, tools: [], tool_choice: { mode: :none }
                 )
-                return unless completed?(response: response)
+                unless completed?(response: response)
+                  log.warn("[conflict] inference action=#{__method__} reason=incomplete_response")
+                  return
+                end
 
-                parse_analyze_stale_conflict_response(text: response.message[:content])
+                result = parse_analyze_stale_conflict_response(text: response.message[:content])
+                duration = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                if result
+                  log.info("[conflict] inference action=#{__method__} result=parsed duration_ms=#{duration.round(3)}")
+                else
+                  log.warn("[conflict] inference action=#{__method__} reason=invalid_output duration_ms=#{duration.round(3)}")
+                end
+                result
               rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
                 handle_exception(e, level: :warn, operation: :analyze_stale_conflict)
                 nil
