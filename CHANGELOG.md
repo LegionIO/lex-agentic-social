@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.2.3] - 2026-12-22
+
+### Fixed
+- Preserve each council proposal’s quorum and deadline when settings change. Reject late votes before the scheduled sweep and keep same-category proposals separate in Apollo.
+- Apply live settings to Mirror defaults, bond stages and style, reputation and belief updates. Discard ungraded predictions when their agent model is evicted.
+- Restore reputation through the framework JSON decoder and skip malformed scores. Report an unknown consent domain without creating it, and expire approval requests at their original deadline.
+- Load Social defaults in standalone and hosted use. Apply profile overrides and reloads consistently across nested runners and clients.
+- Persist consent through the Social local model. Check installed extensions against the registered extension names and report scanner failures through the framework.
+- Make scheduled governance scans callable through the normal runner. Standalone governance checks and Mirror simulations now have logging without a running host.
+- Submit conflict resolution, stale conflict analysis, action evaluation and dilemma resolution once through the native chat helper. Read the completed response directly, preserve caller decisions and keep tools and debate disabled.
+- Load both clients independently of the host. Report connection and provider failures through the native exception handler and let programming errors propagate.
+- Keep a delivered, agent-bound calibration receipt available for explicit feedback after a neutral turn with timing information.
+- Run scheduled resonance decay on the Resonance runner. Hosted Mirror runners share observations and simulations so the timer decays their state. Each standalone client retains its own engine.
+
+### Dependencies
+- Require `legion-data` 1.11.12 or later for connection-scoped SQLite models and the shared extension registry. Declare the matching Sequel dependency directly for the local model.
+- Require `legion-llm` 0.16.62 or later for the native keyword chat helper and connection check.
+- Require `legion-logging` 1.5.0 or later for native exception reporting in standalone and hosted use.
+- Require `legion-settings` 1.4.5 or later for nested extension settings and partial defaults.
+
+### Added
+- Configure conflict age and scan intervals independently. Use current Social settings for new moral weights, sensitivities, dilemma severity, learning rates, history limits and advancement thresholds.
+- Configure attachment signals, Mirror simulations and decay, Theory of Mind retention, social graph scoring, council policy and timer intervals in `extensions.agentic.social`. Retention stays within the original ceilings and council requirements cannot fall below three members and a 0.66 quorum.
+- Restore validated calibration weights, baselines and history together under the owning store’s lock.
+- Configure clarification timing and evidence, calibration and receipt limits, consent recommendations, trust, bond health and prediction scoring under `extensions.agentic.social`. Preserve existing defaults, fixed replay protection, pending approval deadlines and private snapshot formats.
+- Evaluate optional clarification inside a current partner conversation using relevant uncertainty, verified owner scope, explicit opt-in and prior reactions. Respect withdrawal and suppress repeated or unwanted prompts. The evaluator never sends a message or grants an action.
+
+### Changed
+- Accept GAIA’s optional or required `identity:` keyword for scoped attachment settings. Continue withholding snapshots from positional-only hosts.
+- Preserve signed reaction scoring and prior baselines for legacy advisories. Agent-bound and delivered receipts still require a matching advisory ID and explicit human feedback.
+- Restore a single partner's trust through an explicitly scoped private snapshot. Deployment snapshots continue to exclude partner ratings.
+- Restrict hosted bond reflection to verified agent and partner records. Skip unscoped history, reference-only Apollo and unsupported hosts. Redact storage failures and surface programming errors.
+- Withhold scoped snapshots when an optional GAIA host lacks the 0.12.0 partner lookup or blocks the subject. Use private, digested tags for partner reputation and trust.
+- Use explicit keyword arguments for trust, consent and advisory operations. Preserve the existing trust lookup name as an alias.
+- Restore consent and peer snapshots through the framework JSON and data helpers. Keep partner identifiers out of trust tags and malformed snapshot contents out of logs.
+
+## [0.2.2] - 2026-12-18
+### Changed
+- Classify short direct human feedback as positive, negative, correction or neutral. Exclude document, tool and replay input. Message length, response time and continued contact no longer earn credit.
+- Calibration requires a matching advisory ID. Scope private receipts and snapshots by agent and human, accept delivered sources only, and consume each outcome once. Disable global partner synchronization, extraction and promotion. Tag attachment and Theory of Mind snapshots as private and use digests instead of names in subject tags.
+- Theory of Mind returns a prediction ID and requires that ID and its original subject for explicit outcome reports. A new message records the channel used and leaves the prediction pending.
+- Re-enable the consent and trust persistence suites with disposable SQLite. Keep deployment trust separate from partner-specific ratings in lookups, delegation, erasure and legacy snapshots.
+- Preserve 0.2.1 consent safeguards. Reject expired approvals at approval time and invalidate pending approvals when their domain changes tier.
+
 ## [0.2.1] - 2026-12-16
 ### Fixed
 - Correct calibration reaction scoring for mixed positive/negative wording and signed implicit continuation signals.

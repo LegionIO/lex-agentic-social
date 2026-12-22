@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/social/helpers/settings_validation'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,13 +9,14 @@ module Legion
         module MoralReasoning
           module Helpers
             class Dilemma
-              include Constants
-
               attr_reader :id, :description, :domain, :severity, :options,
                           :chosen_option, :reasoning, :framework_used,
                           :created_at, :resolved_at
 
-              def initialize(id:, description:, options:, domain: :general, severity: 0.5)
+              def initialize(id:, description:, options:, domain: :general, severity: nil, **)
+                policy = Legion::Extensions::Agentic::Social.settings[:moral_reasoning]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.moral_reasoning!(policy: policy)
+                severity = policy[:default_severity] if severity.nil?
                 @id           = id
                 @description  = description
                 @domain       = domain
@@ -28,10 +31,11 @@ module Legion
               end
 
               def severity_label
-                SEVERITY_LABELS.find { |range, _| range.cover?(@severity) }&.last
+                labels = Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Constants::SEVERITY_LABELS
+                labels.find { |range, _| range.cover?(@severity) }&.last
               end
 
-              def resolve(option_id:, reasoning:, framework:)
+              def resolve(option_id:, reasoning:, framework:, **)
                 @chosen_option  = option_id
                 @reasoning      = reasoning
                 @framework_used = framework

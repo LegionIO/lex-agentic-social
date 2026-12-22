@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'timeout'
+require 'legion/llm'
+
 module Legion
   module Extensions
     module Agentic
@@ -14,69 +17,44 @@ module Legion
                 Do not take sides. Identify the underlying needs behind each position.
               PROMPT
 
+              extend Legion::LLM::Helper
+
               module_function
 
-              def available?
-                defined?(Legion::LLM) && Legion::LLM.respond_to?(:started?) && Legion::LLM.started?
-              rescue StandardError => _e
-                false
-              end
+              def suggest_resolution(description:, severity:, exchanges:, **)
+                return unless llm_connected?
 
-              def suggest_resolution(description:, severity:, exchanges:)
                 prompt = build_suggest_resolution_prompt(description: description, severity: severity, exchanges: exchanges)
-                response = llm_ask(prompt)
-                parse_suggest_resolution_response(response)
-              rescue StandardError => e
-                Legion::Logging.warn "[conflict:llm] suggest_resolution failed: #{e.message}"
+                response = llm_chat(
+                  message: prompt, system: SYSTEM_PROMPT,
+                  caller: { extension: 'lex-agentic-social', mode: :conflict },
+                  debate: false, tools: [], tool_choice: { mode: :none }
+                )
+                parse_suggest_resolution_response(text: response.message[:content])
+              rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
+                handle_exception(e, level: :warn, operation: :suggest_resolution)
                 nil
               end
 
-              def analyze_stale_conflict(description:, severity:, age_hours:, exchange_count:)
+              def analyze_stale_conflict(description:, severity:, age_hours:, exchange_count:, **)
+                return unless llm_connected?
+
                 prompt = build_analyze_stale_conflict_prompt(
                   description:    description,
                   severity:       severity,
                   age_hours:      age_hours,
                   exchange_count: exchange_count
                 )
-                response = llm_ask(prompt)
-                parse_analyze_stale_conflict_response(response)
-              rescue StandardError => e
-                Legion::Logging.warn "[conflict:llm] analyze_stale_conflict failed: #{e.message}"
+                response = llm_chat(
+                  message: prompt, system: SYSTEM_PROMPT,
+                  caller: { extension: 'lex-agentic-social', mode: :conflict },
+                  debate: false, tools: [], tool_choice: { mode: :none }
+                )
+                parse_analyze_stale_conflict_response(text: response.message[:content])
+              rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
+                handle_exception(e, level: :warn, operation: :analyze_stale_conflict)
                 nil
               end
-
-              # --- Private helpers ---
-
-              def llm_ask(prompt)
-                if pipeline_available?
-                  response = Legion::LLM::Pipeline::GaiaCaller.chat(
-                    message: prompt,
-                    phase:   'conflict',
-                    caller:  { extension: 'lex-agentic-social', mode: :conflict }
-                  )
-                  content = response&.message&.dig(:content)
-                  ::Struct.new(:content).new(content) if content
-                else
-                  response = Legion::LLM.chat(
-                    message: [
-                      { role: 'system', content: SYSTEM_PROMPT },
-                      { role: 'user', content: prompt }
-                    ],
-                    caller:  { extension: 'lex-agentic-social', mode: :conflict }
-                  )
-                  response.respond_to?(:content) ? response : response.ask(prompt)
-                end
-              end
-              private_class_method :llm_ask
-
-              def pipeline_available?
-                !!(defined?(Legion::LLM::Pipeline::GaiaCaller) &&
-                   Legion::LLM.respond_to?(:pipeline_enabled?) &&
-                   Legion::LLM.pipeline_enabled?)
-              rescue StandardError => _e
-                false
-              end
-              private_class_method :pipeline_available?
 
               def build_suggest_resolution_prompt(description:, severity:, exchanges:)
                 exchange_lines = exchanges.map { |e| "[#{e[:speaker]}]: #{e[:message]}" }.join("\n")
@@ -98,10 +76,9 @@ module Legion
               end
               private_class_method :build_suggest_resolution_prompt
 
-              def parse_suggest_resolution_response(response)
-                return nil unless response&.content
+              def parse_suggest_resolution_response(text:, **)
+                return unless text.is_a?(String)
 
-                text = response.content
                 outcome_match = text.match(/OUTCOME:\s*(resolved|deferred|escalated)/i)
                 notes_match   = text.match(/NOTES:\s*(.+)/im)
 
@@ -130,10 +107,9 @@ module Legion
               end
               private_class_method :build_analyze_stale_conflict_prompt
 
-              def parse_analyze_stale_conflict_response(response)
-                return nil unless response&.content
+              def parse_analyze_stale_conflict_response(text:, **)
+                return unless text.is_a?(String)
 
-                text = response.content
                 rec_match      = text.match(/RECOMMENDATION:\s*(escalate|retry|close)/i)
                 analysis_match = text.match(/ANALYSIS:\s*(.+)/im)
 

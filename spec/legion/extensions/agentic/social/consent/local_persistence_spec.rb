@@ -2,57 +2,43 @@
 
 require 'spec_helper'
 require 'sequel'
-require 'json'
-require 'tmpdir'
+require 'sequel/extensions/migration'
 
-RSpec.describe 'lex-consent local SQLite persistence' do
-  let(:db_path) { File.join(Dir.tmpdir, "consent_test_#{Process.pid}_#{rand(9999)}.db") }
-  let(:db) { Sequel.sqlite(db_path) }
+RSpec.describe Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap do
+  let(:db) { Sequel.sqlite(keep_reference: false) }
+
+  let(:domains) { Legion::Data::Model::Local::Social::ConsentDomain.on(database: db) }
+  let(:migrations) { Legion::Data::Local.registered_migrations.fetch(:consent) }
 
   before do
-    # Create the schema in the temp DB
-    db.create_table(:consent_domains) do
-      primary_key :id
-      String :domain_key, null: false, unique: true
-      String :tier, null: false, default: 'consult'
-      Integer :success_count, default: 0
-      Integer :failure_count, default: 0
-      Integer :total_actions, default: 0
-      DateTime :last_changed_at
-      String :history, text: true
-    end
+    Sequel::Migrator.run(db, migrations)
 
-    # Stub Legion::Data::Local to use our temp DB
-    stub_const('Legion::Data::Local', Module.new do
-      def self.connected?
-        true
-      end
-
-      def self.connection
-        @_connection
-      end
-
-      def self._set_connection(conn)
-        @_connection = conn
-      end
-    end)
-
-    Legion::Data::Local._set_connection(db)
+    allow(Legion::Data::Local).to receive(:connected?).and_return(true)
+    allow(Legion::Data::Local).to receive(:connection).and_return(db)
+    require 'legion/extensions/agentic/social/consent/models/consent_domain'
   end
 
-  after do
-    db.disconnect
-    FileUtils.rm_f(db_path)
+  after { db.disconnect }
+
+  it 'never treats a restored deployment consent tier or its action counts as private calibration evidence' do
+    domains.insert(domain_key: 'format_adjustment', tier: 'autonomous', success_count: 50, total_actions: 50)
+    expect(described_class.new.tier(domain: 'format_adjustment')).to eq(:autonomous)
+
+    client = Legion::Extensions::Agentic::Social::Calibration::Client.new
+    private_state = client.calibration_stats(agent_id: 'agent-a', identity: 'human-a')
+    expect(private_state[:weights].values.uniq).to eq([0.5])
+    expect(private_state[:history_counts]).to be_empty
+    expect(domains.count).to eq(1)
   end
 
   describe 'save_to_local' do
     it 'writes domain state to the database' do
-      map = Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap.new
-      map.record_outcome('email', success: true)
-      map.record_outcome('email', success: true)
+      map = described_class.new
+      map.record_outcome(domain: 'email', success: true)
+      map.record_outcome(domain: 'email', success: true)
       map.save_to_local
 
-      row = db[:consent_domains].where(domain_key: 'email').first
+      row = domains.where(domain_key: 'email').first
       expect(row).not_to be_nil
       expect(row[:domain_key]).to eq('email')
       expect(row[:tier]).to eq('consult')
@@ -61,53 +47,53 @@ RSpec.describe 'lex-consent local SQLite persistence' do
     end
 
     it 'updates an existing row on second save' do
-      map = Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap.new
-      map.record_outcome('email', success: true)
+      map = described_class.new
+      map.record_outcome(domain: 'email', success: true)
       map.save_to_local
 
-      map.record_outcome('email', success: false)
+      map.record_outcome(domain: 'email', success: false)
       map.save_to_local
 
-      rows = db[:consent_domains].where(domain_key: 'email').all
+      rows = domains.where(domain_key: 'email').all
       expect(rows.size).to eq(1)
       expect(rows.first[:failure_count]).to eq(1)
       expect(rows.first[:total_actions]).to eq(2)
     end
 
     it 'serializes tier as a string' do
-      map = Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap.new
-      map.set_tier('scheduling', :autonomous)
+      map = described_class.new
+      map.change_tier(domain: 'scheduling', tier: :autonomous)
       map.save_to_local
 
-      row = db[:consent_domains].where(domain_key: 'scheduling').first
+      row = domains.where(domain_key: 'scheduling').first
       expect(row[:tier]).to eq('autonomous')
     end
 
     it 'serializes history as JSON' do
-      map = Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap.new
-      map.set_tier('scheduling', :autonomous)
+      map = described_class.new
+      map.change_tier(domain: 'scheduling', tier: :autonomous)
       map.save_to_local
 
-      row = db[:consent_domains].where(domain_key: 'scheduling').first
-      parsed = JSON.parse(row[:history])
+      row = domains.where(domain_key: 'scheduling').first
+      parsed = Legion::JSON.load(row[:history])
       expect(parsed).to be_an(Array)
-      expect(parsed.first['from']).to eq('consult')
-      expect(parsed.first['to']).to eq('autonomous')
+      expect(parsed.first[:from]).to eq('consult')
+      expect(parsed.first[:to]).to eq('autonomous')
     end
 
     it 'persists multiple domains' do
-      map = Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap.new
-      map.record_outcome('email', success: true)
-      map.record_outcome('calendar', success: false)
+      map = described_class.new
+      map.record_outcome(domain: 'email', success: true)
+      map.record_outcome(domain: 'calendar', success: false)
       map.save_to_local
 
-      expect(db[:consent_domains].count).to eq(2)
+      expect(domains.count).to eq(2)
     end
   end
 
   describe 'load_from_local' do
     it 'restores domain state from the database' do
-      db[:consent_domains].insert(
+      domains.insert(
         domain_key:    'email',
         tier:          'act_notify',
         success_count: 5,
@@ -116,14 +102,29 @@ RSpec.describe 'lex-consent local SQLite persistence' do
         history:       '[]'
       )
 
-      map = Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap.new
-      expect(map.get_tier('email')).to eq(:act_notify)
+      map = described_class.new
+      expect(map.tier(domain: 'email')).to eq(:act_notify)
       expect(map.domains['email'][:success_count]).to eq(5)
       expect(map.domains['email'][:total_actions]).to eq(6)
     end
 
+    it 'keeps previously stored history when only the retention setting changes' do
+      map = described_class.new
+      map.change_tier(domain: 'calendar', tier: :act_notify)
+      map.change_tier(domain: 'calendar', tier: :human_only)
+      original = domains.where(domain_key: 'calendar').first
+      Legion::Settings.with_overlay(extensions: { agentic: { social: { consent: { history_limit: 1 } } } }) do
+        restored = described_class.new
+        expect(restored.tier(domain: 'calendar')).to eq(:human_only)
+        expect(restored.domains['calendar'][:history].size).to eq(2)
+        expect(domains.where(domain_key: 'calendar').first).to eq(original)
+        restored.change_tier(domain: 'calendar', tier: :consult)
+        expect(restored.domains['calendar'][:history]).to match([include(from: :human_only, to: :consult)])
+      end
+    end
+
     it 'restores pending fields with default nil values' do
-      db[:consent_domains].insert(
+      domains.insert(
         domain_key:    'email',
         tier:          'consult',
         success_count: 1,
@@ -132,8 +133,8 @@ RSpec.describe 'lex-consent local SQLite persistence' do
         history:       '[]'
       )
 
-      map = Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap.new
-      expect(map.pending?('email')).to be false
+      map = described_class.new
+      expect(map.pending?(domain: 'email')).to be false
       expect(map.domains['email']).to include(
         pending_tier:         nil,
         pending_since:        nil,
@@ -142,8 +143,8 @@ RSpec.describe 'lex-consent local SQLite persistence' do
     end
 
     it 'restores history as an array of hashes with symbol keys' do
-      history_json = JSON.generate([{ 'from' => 'consult', 'to' => 'act_notify', 'at' => Time.now.utc.to_s }])
-      db[:consent_domains].insert(
+      history_json = Legion::JSON.dump([{ 'from' => 'consult', 'to' => 'act_notify', 'at' => Time.now.utc.to_s }])
+      domains.insert(
         domain_key:    'scheduling',
         tier:          'act_notify',
         success_count: 10,
@@ -152,15 +153,30 @@ RSpec.describe 'lex-consent local SQLite persistence' do
         history:       history_json
       )
 
-      map = Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap.new
+      map = described_class.new
       history = map.domains['scheduling'][:history]
       expect(history).to be_an(Array)
       expect(history.first[:from]).to eq(:consult)
       expect(history.first[:to]).to eq(:act_notify)
     end
 
+    it 'preserves the saved tier when its historical detail is unreadable' do
+      domains.insert(domain_key: 'calendar', tier: 'human_only', history: '{private history')
+      expect_any_instance_of(described_class).to receive(:handle_exception).with(
+        an_instance_of(Legion::JSON::ParseError), level: :warn, operation: :decode_consent_history
+      ) do |_map, error|
+        expect(error.data).to be_nil
+        expect(error.cause).to be_nil
+        expect(error.backtrace).not_to be_empty
+        expect(error.backtrace.join).not_to include('/', 'private history')
+      end
+      state = described_class.new
+      expect(state.tier(domain: 'calendar')).to eq(:human_only)
+      expect(state.domains['calendar'][:history]).to eq([])
+    end
+
     it 'handles empty history JSON gracefully' do
-      db[:consent_domains].insert(
+      domains.insert(
         domain_key:    'empty_history',
         tier:          'consult',
         success_count: 0,
@@ -169,36 +185,58 @@ RSpec.describe 'lex-consent local SQLite persistence' do
         history:       '[]'
       )
 
-      map = Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap.new
+      map = described_class.new
       expect(map.domains['empty_history'][:history]).to eq([])
     end
   end
 
   describe 'round-trip persistence' do
+    it 'keeps a second local store isolated when the connection changes' do
+      described_class.new.change_tier(domain: 'email', tier: :human_only)
+      Sequel.sqlite(keep_reference: false) do |other|
+        Sequel::Migrator.run(other, migrations)
+        allow(Legion::Data::Local).to receive(:connection).and_return(other)
+        second = described_class.new
+        expect(second.domains).to be_empty
+        second.change_tier(domain: 'email', tier: :act_notify)
+        expect(described_class.new.tier(domain: 'email')).to eq(:act_notify)
+        expect(domains.where(domain_key: 'email').first[:tier]).to eq('human_only')
+      end
+    end
+
+    it 'does not overwrite a newer consent decision when another domain changes' do
+      first = described_class.new
+      first.record_outcome(domain: 'email', success: true)
+      second = described_class.new
+      first.change_tier(domain: 'email', tier: :human_only)
+      second.record_outcome(domain: 'calendar', success: true)
+      expect(described_class.new.tier(domain: 'email')).to eq(:human_only)
+    end
+
     it 'saves and restores earned tier' do
       # First instance: build history and promote
-      map1 = Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap.new
-      15.times { map1.record_outcome('tasks', success: true) }
-      map1.set_tier('tasks', :act_notify)
+      map1 = described_class.new
+      15.times { map1.record_outcome(domain: 'tasks', success: true) }
+      map1.change_tier(domain: 'tasks', tier: :act_notify)
       map1.save_to_local
 
       # Second instance: loads from DB
-      map2 = Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap.new
-      expect(map2.get_tier('tasks')).to eq(:act_notify)
+      map2 = described_class.new
+      expect(map2.tier(domain: 'tasks')).to eq(:act_notify)
       expect(map2.domains['tasks'][:success_count]).to eq(15)
       expect(map2.domains['tasks'][:total_actions]).to eq(15)
     end
 
     it 'round-trips multiple domains independently' do
-      map1 = Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap.new
-      map1.set_tier('email', :autonomous)
-      map1.record_outcome('calendar', success: true)
-      map1.record_outcome('calendar', success: false)
+      map1 = described_class.new
+      map1.change_tier(domain: 'email', tier: :autonomous)
+      map1.record_outcome(domain: 'calendar', success: true)
+      map1.record_outcome(domain: 'calendar', success: false)
       map1.save_to_local
 
-      map2 = Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap.new
-      expect(map2.get_tier('email')).to eq(:autonomous)
-      expect(map2.get_tier('calendar')).to eq(:consult)
+      map2 = described_class.new
+      expect(map2.tier(domain: 'email')).to eq(:autonomous)
+      expect(map2.tier(domain: 'calendar')).to eq(:consult)
       expect(map2.domains['calendar'][:success_count]).to eq(1)
       expect(map2.domains['calendar'][:failure_count]).to eq(1)
     end
@@ -206,23 +244,23 @@ RSpec.describe 'lex-consent local SQLite persistence' do
 
   describe 'graceful no-op when Legion::Data::Local is unavailable' do
     before do
-      # Simulate no Legion::Data::Local defined
-      hide_const('Legion::Data::Local')
+      allow(Legion::Data::Local).to receive(:connected?).and_return(false)
+      expect(Legion::Data::Local).not_to receive(:connection)
     end
 
     it 'save_to_local does nothing without raising' do
-      map = Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap.new
-      map.record_outcome('email', success: true)
+      map = described_class.new
+      map.record_outcome(domain: 'email', success: true)
       expect { map.save_to_local }.not_to raise_error
     end
 
     it 'load_from_local does nothing without raising (no DB loaded at init)' do
-      expect { Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap.new }.not_to raise_error
+      expect { described_class.new }.not_to raise_error
     end
 
     it 'starts with default in-memory state' do
-      map = Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap.new
-      expect(map.get_tier('email')).to eq(:consult)
+      map = described_class.new
+      expect(map.tier(domain: 'email')).to eq(:consult)
     end
   end
 
@@ -236,18 +274,18 @@ RSpec.describe 'lex-consent local SQLite persistence' do
     end
 
     it 'save_to_local does nothing without raising' do
-      map = Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap.new
-      map.record_outcome('email', success: true)
+      map = described_class.new
+      map.record_outcome(domain: 'email', success: true)
       expect { map.save_to_local }.not_to raise_error
     end
 
     it 'initialize completes without raising' do
-      expect { Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap.new }.not_to raise_error
+      expect { described_class.new }.not_to raise_error
     end
 
     it 'starts with default in-memory state' do
-      map = Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap.new
-      expect(map.get_tier('email')).to eq(:consult)
+      map = described_class.new
+      expect(map.tier(domain: 'email')).to eq(:consult)
     end
   end
 end

@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::MentalStateTracker do
+  let(:defaults) { Legion::Extensions::Agentic::Social.default_settings[:theory_of_mind] }
+
   subject(:tracker) { described_class.new }
 
   describe '#initialize' do
@@ -28,8 +30,8 @@ RSpec.describe Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Menta
       expect(model1).to equal(model2)
     end
 
-    it 'trims models beyond MAX_AGENT_MODELS' do
-      max = Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Constants::MAX_AGENT_MODELS
+    it 'trims models beyond max_agent_models' do
+      max = defaults[:max_agent_models]
       (max + 5).times { |i| tracker.model_for(:"agent_#{i}") }
       expect(tracker.agents_tracked).to eq(max)
     end
@@ -87,12 +89,32 @@ RSpec.describe Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Menta
   end
 
   describe '#record_prediction_outcome' do
-    before { tracker.model_for(:a1) }
+    before { tracker.infer_intention(agent_id: :a1, action: :request_help, confidence: :likely) }
 
     it 'updates the model prediction accuracy' do
       initial = tracker.agent_models[:a1].prediction_accuracy
-      tracker.record_prediction_outcome(agent_id: :a1, outcome: :correct)
+      prediction = tracker.predict_behavior(agent_id: :a1)
+      tracker.record_prediction_outcome(agent_id: :a1, prediction_id: prediction[:prediction_id], outcome: :correct)
       expect(tracker.agent_models[:a1].prediction_accuracy).to be > initial
+    end
+
+    it 'refuses to grade an absent prediction, invalid outcome, or a prediction without an action' do
+      expect(tracker.record_prediction_outcome(agent_id: :a1, outcome: :correct)).to be_nil
+      prediction = tracker.predict_behavior(agent_id: :a1)
+      expect(tracker.record_prediction_outcome(agent_id: :a1, prediction_id: prediction[:prediction_id], outcome: :unresolved)).to be_nil
+      tracker.update_desire(agent_id: :a2, goal: 'help', priority: :low)
+      no_action = tracker.predict_behavior(agent_id: :a2)
+      expect(tracker.record_prediction_outcome(agent_id: :a2, prediction_id: no_action[:prediction_id], outcome: :correct)).to be_nil
+      expect(tracker.avg_prediction_accuracy).to eq(0.5)
+    end
+
+    it 'accepts one grade under concurrent delivery of the same prediction' do
+      prediction = tracker.predict_behavior(agent_id: :a1)
+      threads = Array.new(8) do
+        Thread.new { tracker.record_prediction_outcome(agent_id: :a1, prediction_id: prediction[:prediction_id], outcome: :correct) }
+      end
+      expect(threads.filter_map(&:value).size).to eq(1)
+      expect(tracker.agent_models[:a1].interaction_count).to eq(1)
     end
 
     it 'returns nil for unknown agent' do
@@ -176,7 +198,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Menta
     end
 
     it 'removes models with no state left' do
-      threshold = Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Constants::CONFIDENCE_THRESHOLD
+      threshold = defaults[:confidence_threshold]
       tracker.update_belief(agent_id: :weak, domain: :x, content: 'v', confidence: threshold + 0.005)
       tracker.decay_all
       expect(tracker.agent_models).not_to have_key(:weak)
@@ -267,19 +289,36 @@ RSpec.describe Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Menta
     it 'entry content is a JSON string with agent_id' do
       tracker.update_belief(agent_id: :a1, domain: :x, content: 'v', confidence: 0.9)
       entry = tracker.to_apollo_entries.first
-      parsed = JSON.parse(entry[:content])
-      expect(parsed).to have_key('agent_id')
+      parsed = Legion::JSON.load(entry[:content])
+      expect(parsed).to have_key(:agent_id)
     end
 
-    it 'entry tags include theory_of_mind, agent_model, and agent_id' do
+    it 'keeps models private and gives case-sensitive subjects distinct bounded tags' do
       tracker.update_belief(agent_id: :a1, domain: :x, content: 'v', confidence: 0.9)
-      entry = tracker.to_apollo_entries.first
-      expect(entry[:tags]).to include('theory_of_mind', 'agent_model')
-      expect(entry[:tags].any? { |t| t.to_s == 'a1' }).to be true
+      tracker.update_belief(agent_id: :A1, domain: :x, content: 'v', confidence: 0.9)
+      entry, other = tracker.to_apollo_entries
+      expect(entry).to include(source_channel: 'gaia', access_scope: 'private', identity_principal_id: nil)
+      expect(entry[:tags]).to include('theory_of_mind', 'agent_model', a_string_matching(/\Asubject:[0-9a-f]{56}\z/))
+      expect(entry[:tags]).not_to include('a1')
+      expect(entry[:tags]).not_to eq(other[:tags])
     end
   end
 
   describe '#from_apollo' do
+    it 'reports a malformed snapshot without its body, cause or local paths' do
+      allow(mock_store).to receive(:query).and_return({ success: true, results: [{ content: '{private snapshot' }] })
+      expect(tracker).to receive(:handle_exception).with(
+        an_instance_of(Legion::JSON::ParseError), level: :warn, operation: :decode_mental_state
+      ) do |error|
+        expect(error.message).not_to include('private snapshot')
+        expect(error.data).to be_nil
+        expect(error.cause).to be_nil
+        expect(error.backtrace).not_to be_empty
+        expect(error.backtrace.join).not_to include('/', 'private snapshot')
+      end
+      tracker.from_apollo(store: mock_store)
+    end
+
     let(:mock_store) do
       double('ApolloLocal').tap do |store|
         allow(store).to receive(:query).and_return({ success: false, results: [] })
@@ -298,12 +337,13 @@ RSpec.describe Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::Menta
         desires:    [],
         intentions: []
       }
-      content = JSON.dump(model_data)
+      content = Legion::JSON.dump(model_data)
       allow(mock_store).to receive(:query).and_return(
         { success: true, results: [{ content: content, tags: '["theory_of_mind","agent_model","agent_x"]' }] }
       )
       tracker.from_apollo(store: mock_store)
       expect(tracker.agent_models['agent_x']).not_to be_nil
+      expect(tracker.agent_models['agent_x'].beliefs[:task]).to include(content: 'coding', confidence: 0.9)
     end
   end
 

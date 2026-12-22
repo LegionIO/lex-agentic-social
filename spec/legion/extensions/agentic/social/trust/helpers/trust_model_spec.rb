@@ -30,41 +30,42 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel d
     end
   end
 
-  describe 'threshold constants' do
-    it 'TRUST_CONSIDER_THRESHOLD is 0.3' do
-      expect(described_class::TRUST_CONSIDER_THRESHOLD).to eq(0.3)
+  describe 'trust settings' do
+    let(:defaults) { Legion::Extensions::Agentic::Social.default_settings[:trust] }
+    it 'the consideration threshold is 0.3' do
+      expect(defaults[:consider_threshold]).to eq(0.3)
     end
 
-    it 'TRUST_DELEGATE_THRESHOLD is 0.7' do
-      expect(described_class::TRUST_DELEGATE_THRESHOLD).to eq(0.7)
+    it 'the delegation threshold is 0.7' do
+      expect(defaults[:delegate_threshold]).to eq(0.7)
     end
 
     it 'delegate threshold is higher than consider threshold' do
-      expect(described_class::TRUST_DELEGATE_THRESHOLD).to be > described_class::TRUST_CONSIDER_THRESHOLD
+      expect(defaults[:delegate_threshold]).to be > defaults[:consider_threshold]
     end
 
-    it 'TRUST_DECAY_RATE is 0.005' do
-      expect(described_class::TRUST_DECAY_RATE).to eq(0.005)
+    it 'the decay rate is 0.005' do
+      expect(defaults[:decay_rate]).to eq(0.005)
     end
 
-    it 'TRUST_REINFORCEMENT is 0.05' do
-      expect(described_class::TRUST_REINFORCEMENT).to eq(0.05)
+    it 'the reinforcement is 0.05' do
+      expect(defaults[:reinforcement]).to eq(0.05)
     end
 
-    it 'TRUST_PENALTY is 0.15' do
-      expect(described_class::TRUST_PENALTY).to eq(0.15)
+    it 'the penalty is 0.15' do
+      expect(defaults[:penalty]).to eq(0.15)
     end
 
     it 'penalty is asymmetrically larger than reinforcement' do
-      expect(described_class::TRUST_PENALTY).to be > described_class::TRUST_REINFORCEMENT
+      expect(defaults[:penalty]).to be > defaults[:reinforcement]
     end
 
     it 'NEUTRAL_TRUST is 0.3' do
       expect(described_class::NEUTRAL_TRUST).to eq(0.3)
     end
 
-    it 'NEUTRAL_TRUST equals TRUST_CONSIDER_THRESHOLD (new agents are borderline trustworthy)' do
-      expect(described_class::NEUTRAL_TRUST).to eq(described_class::TRUST_CONSIDER_THRESHOLD)
+    it 'NEUTRAL_TRUST equals the consideration threshold (new agents are borderline trustworthy)' do
+      expect(described_class::NEUTRAL_TRUST).to eq(defaults[:consider_threshold])
     end
   end
 
@@ -126,54 +127,54 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel d
   describe '.composite_score' do
     it 'returns the arithmetic mean of dimension values' do
       dims = { reliability: 0.8, competence: 0.6, integrity: 0.4, benevolence: 0.2 }
-      expect(described_class.composite_score(dims)).to be_within(0.0001).of(0.5)
+      expect(described_class.composite_score(dimensions: dims)).to be_within(0.0001).of(0.5)
     end
 
     it 'returns 1.0 when all dimensions are 1.0' do
       dims = described_class::TRUST_DIMENSIONS.to_h { |d| [d, 1.0] }
-      expect(described_class.composite_score(dims)).to eq(1.0)
+      expect(described_class.composite_score(dimensions: dims)).to eq(1.0)
     end
 
     it 'returns 0.0 when all dimensions are 0.0' do
       dims = described_class::TRUST_DIMENSIONS.to_h { |d| [d, 0.0] }
-      expect(described_class.composite_score(dims)).to eq(0.0)
+      expect(described_class.composite_score(dimensions: dims)).to eq(0.0)
     end
 
     it 'returns NEUTRAL_TRUST for freshly initialized dimensions' do
       dims = described_class::TRUST_DIMENSIONS.to_h { |d| [d, described_class::NEUTRAL_TRUST] }
-      expect(described_class.composite_score(dims)).to eq(described_class::NEUTRAL_TRUST)
+      expect(described_class.composite_score(dimensions: dims)).to eq(Legion::Extensions::Agentic::Social::Trust::Helpers::TrustModel::NEUTRAL_TRUST)
     end
 
     it 'returns 0.0 for an empty dimensions hash' do
-      expect(described_class.composite_score({})).to eq(0.0)
+      expect(described_class.composite_score(dimensions: {})).to eq(0.0)
     end
   end
 
   describe '.clamp' do
     it 'returns the value when within range' do
-      expect(described_class.clamp(0.5)).to eq(0.5)
+      expect(described_class.clamp(value: 0.5)).to eq(0.5)
     end
 
     it 'clamps to 0.0 when value is negative' do
-      expect(described_class.clamp(-0.1)).to eq(0.0)
+      expect(described_class.clamp(value: -0.1)).to eq(0.0)
     end
 
     it 'clamps to 1.0 when value exceeds 1.0' do
-      expect(described_class.clamp(1.5)).to eq(1.0)
+      expect(described_class.clamp(value: 1.5)).to eq(1.0)
     end
 
     it 'returns exactly 0.0 at the lower boundary' do
-      expect(described_class.clamp(0.0)).to eq(0.0)
+      expect(described_class.clamp(value: 0.0)).to eq(0.0)
     end
 
     it 'returns exactly 1.0 at the upper boundary' do
-      expect(described_class.clamp(1.0)).to eq(1.0)
+      expect(described_class.clamp(value: 1.0)).to eq(1.0)
     end
 
     it 'accepts custom min/max bounds' do
-      expect(described_class.clamp(5.0, 0.0, 10.0)).to eq(5.0)
-      expect(described_class.clamp(15.0, 0.0, 10.0)).to eq(10.0)
-      expect(described_class.clamp(-1.0, 0.0, 10.0)).to eq(0.0)
+      expect(described_class.clamp(value: 5.0, min: 0.0, max: 10.0)).to eq(5.0)
+      expect(described_class.clamp(value: 15.0, min: 0.0, max: 10.0)).to eq(10.0)
+      expect(described_class.clamp(value: -1.0, min: 0.0, max: 10.0)).to eq(0.0)
     end
   end
 end

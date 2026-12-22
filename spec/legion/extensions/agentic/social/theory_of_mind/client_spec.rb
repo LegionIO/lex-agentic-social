@@ -55,7 +55,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::TheoryOfMind::Client do
       perspective = client.perspective_take(agent_id: :bob)
       expect(perspective[:perspective][:knowledge][:location]).to eq('office')
 
-      client.record_outcome(agent_id: :bob, outcome: :correct)
+      client.record_outcome(agent_id: :bob, prediction_id: prediction.fetch(:prediction_id), outcome: :correct)
       state = client.mental_state(agent_id: :bob)
       expect(state[:accuracy]).to be > 0.5
     end

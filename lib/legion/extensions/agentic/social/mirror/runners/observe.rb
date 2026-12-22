@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+require 'legion/extensions/agentic/social/mirror/helpers/mirror_engine'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,13 +10,13 @@ module Legion
         module Mirror
           module Runners
             module Observe
-              include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
-                                                          Legion::Extensions::Helpers.const_defined?(:Lex, false)
+              extend self
+              include Legion::Logging::Helper
 
               def observe_action(agent_id:, action_type:, context: {}, emotional_valence: 0.0, engine: nil, **)
                 eng = engine || mirror_engine
 
-                unless Helpers::Constants::ACTION_TYPES.include?(action_type.to_sym)
+                unless Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants::ACTION_TYPES.include?(action_type.to_sym)
                   log.debug "[cognitive_mirror] unknown action_type=#{action_type}, mapping to :unknown"
                 end
 
@@ -24,8 +27,8 @@ module Legion
                   emotional_valence: emotional_valence
                 )
 
-                resonance_label = Helpers::Constants.label_for(Helpers::Constants::RESONANCE_LABELS,
-                                                               eng.empathic_resonance(agent_id))
+                resonance_label = Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants.label_for(Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants::RESONANCE_LABELS,
+                                                                                                            eng.empathic_resonance(agent_id))
                 log.debug "[cognitive_mirror] observed action=#{event.action_type} " \
                           "agent=#{agent_id} resonance_tier=#{resonance_label}"
 
@@ -40,13 +43,10 @@ module Legion
 
               private
 
-              # mirror_engine is provided by Mirror::Client, which initializes
-              # @mirror_engine once in its constructor and exposes it via attr_reader.
-              # All three runner modules (Observe, Simulate, Resonance) share that
-              # single engine instance through the Client, ensuring observations in
-              # Observe are visible to Resonance and Simulate.
-              def mirror_engine
-                @mirror_engine ||= Helpers::MirrorEngine.new
+              def mirror_engine(**)
+                return Legion::Extensions::Agentic::Social::Mirror::Helpers::MirrorEngine.hosted if is_a?(Module)
+
+                @mirror_engine ||= Legion::Extensions::Agentic::Social::Mirror::Helpers::MirrorEngine.new
               end
             end
           end

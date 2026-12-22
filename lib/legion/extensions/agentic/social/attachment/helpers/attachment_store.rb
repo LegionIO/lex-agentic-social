@@ -1,5 +1,12 @@
 # frozen_string_literal: true
 
+require 'timeout'
+require 'sequel'
+require 'legion/json'
+require 'legion/logging'
+require 'legion/extensions/agentic/social/snapshot_subject'
+require 'legion/extensions/agentic/social/attachment/helpers/attachment_model'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +14,8 @@ module Legion
         module Attachment
           module Helpers
             class AttachmentStore
+              include Legion::Logging::Helper
+
               def initialize
                 @models = {}
                 @dirty  = false
@@ -20,7 +29,7 @@ module Legion
                 key = agent_id.to_s
                 @models[key] ||= begin
                   @dirty = true
-                  AttachmentModel.new(agent_id: key)
+                  Legion::Extensions::Agentic::Social::Attachment::Helpers::AttachmentModel.new(agent_id: key)
                 end
               end
 
@@ -37,45 +46,43 @@ module Legion
                 self
               end
 
-              def to_apollo_entries
-                @models.map do |agent_id, model|
-                  tags = Constants::TAG_PREFIX.dup + [agent_id]
-                  tags << 'partner' if partner?(agent_id)
-                  content = serialize(model.to_h)
-                  { content: content, tags: tags }
+              def to_apollo_entries(**)
+                @models.filter_map do |agent_id, model|
+                  attributes = Legion::Extensions::Agentic::Social::SnapshotSubject.attributes(
+                    identity: agent_id, prefix: Legion::Extensions::Agentic::Social::Attachment::Helpers::Constants::TAG_PREFIX, private_data: true
+                  )
+                  attributes&.merge(content: Legion::JSON.dump(model.to_h))
                 end
               end
 
-              def from_apollo(store:)
+              def from_apollo(store:, **)
                 result = store.query(text: 'bond attachment', tags: %w[bond attachment])
                 return false unless result[:success] && result[:results]&.any?
 
                 result[:results].each do |entry|
                   parsed = deserialize(entry[:content])
-                  next unless parsed && parsed[:agent_id]
+                  next unless parsed.is_a?(Hash) && parsed[:agent_id]
 
-                  @models[parsed[:agent_id].to_s] = AttachmentModel.from_h(parsed)
+                  @models[parsed[:agent_id].to_s] = Legion::Extensions::Agentic::Social::Attachment::Helpers::AttachmentModel.from_h(hash: parsed)
                 end
                 true
-              rescue StandardError => e
-                warn "[attachment_store] from_apollo error: #{e.message}"
+              rescue IOError, SystemCallError, Timeout::Error, Sequel::Error => e
+                error = IOError.new('Unable to restore private attachment')
+                frames = e.backtrace_locations || caller_locations(0, 8)
+                error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
+                handle_exception(error, level: :warn, operation: :restore_attachment, source_class: e.class.name)
                 false
               end
 
               private
 
-              def partner?(agent_id)
-                defined?(Legion::Gaia::BondRegistry) && Legion::Gaia::BondRegistry.partner?(agent_id)
-              end
-
-              def serialize(hash)
-                defined?(Legion::JSON) ? Legion::JSON.dump(hash) : ::JSON.dump(hash)
-              end
-
               def deserialize(content)
-                parsed = defined?(Legion::JSON) ? Legion::JSON.parse(content) : ::JSON.parse(content, symbolize_names: true)
-                parsed.transform_keys(&:to_sym)
-              rescue StandardError => _e
+                Legion::JSON.load(content)
+              rescue Legion::JSON::ParseError => e
+                error = e.class.new('Invalid attachment data')
+                frames = e.backtrace_locations || caller_locations(0, 8)
+                error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
+                handle_exception(error, level: :warn, operation: :decode_attachment)
                 nil
               end
             end

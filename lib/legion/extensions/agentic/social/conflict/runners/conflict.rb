@@ -1,6 +1,11 @@
 # frozen_string_literal: true
 
 require 'time'
+require 'legion/extensions/agentic/social/helpers/settings_validation'
+require 'legion/logging/helper'
+require 'legion/extensions/agentic/social/conflict/helpers/severity'
+require 'legion/extensions/agentic/social/conflict/helpers/conflict_log'
+require 'legion/extensions/agentic/social/conflict/helpers/llm_enhancer'
 
 module Legion
   module Extensions
@@ -9,16 +14,18 @@ module Legion
         module Conflict
           module Runners
             module Conflict
-              include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
-                                                          Legion::Extensions::Helpers.const_defined?(:Lex, false)
+              include Legion::Logging::Helper
+              extend self
 
               def register_conflict(parties:, severity:, description:, **)
-                return { error: :invalid_severity, valid: Helpers::Severity::LEVELS } unless Helpers::Severity.valid_level?(severity)
+                unless Legion::Extensions::Agentic::Social::Conflict::Helpers::Severity.valid_level?(severity)
+                  return { error: :invalid_severity, valid: Legion::Extensions::Agentic::Social::Conflict::Helpers::Severity::LEVELS }
+                end
 
                 id = conflict_log.record(parties: parties, severity: severity, description: description)
                 conflict = conflict_log.get(id)
                 conflict_log.evict
-                log.info "[conflict] registered: id=#{id[0..7]} severity=#{severity} posture=#{conflict[:posture]} parties=#{parties.join(',')}"
+                log.info "[conflict] registered: id=#{id[0..7]} severity=#{severity} posture=#{conflict[:posture]} party_count=#{parties.size}"
                 { conflict_id: id, severity: severity, posture: conflict[:posture] }
               end
 
@@ -40,8 +47,8 @@ module Legion
                   return { error: :not_found }
                 end
 
-                if resolution_notes.nil? && Helpers::LlmEnhancer.available?
-                  llm_result = Helpers::LlmEnhancer.suggest_resolution(
+                if resolution_notes.nil?
+                  llm_result = Legion::Extensions::Agentic::Social::Conflict::Helpers::LlmEnhancer.suggest_resolution(
                     description: conflict[:description],
                     severity:    conflict[:severity],
                     exchanges:   conflict[:exchanges]
@@ -72,21 +79,23 @@ module Legion
               end
 
               def check_stale_conflicts(**)
+                policy = Legion::Extensions::Agentic::Social.settings[:conflict]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.conflict!(policy: policy)
+                timeout = policy[:stale_timeout_seconds]
                 active = conflict_log.active_conflicts
-                stale  = active.select { |c| conflict_age_seconds(c) > Helpers::Severity::STALE_CONFLICT_TIMEOUT }
+                stale = active.select { |conflict| conflict_age_seconds(conflict) > timeout }
                 stale.each do |c|
-                  message = 'conflict marked stale — no resolution after 24h'
-
-                  if Helpers::LlmEnhancer.available?
-                    age_hours = conflict_age_seconds(c) / 3600.0
-                    analysis  = Helpers::LlmEnhancer.analyze_stale_conflict(
-                      description:    c[:description],
-                      severity:       c[:severity],
-                      age_hours:      age_hours,
-                      exchange_count: c[:exchanges].size
-                    )
-                    message = "conflict marked stale — #{analysis[:analysis]} (recommendation: #{analysis[:recommendation]})" if analysis
-                  end
+                  analysis = Legion::Extensions::Agentic::Social::Conflict::Helpers::LlmEnhancer.analyze_stale_conflict(
+                    description:    c[:description],
+                    severity:       c[:severity],
+                    age_hours:      conflict_age_seconds(c) / 3600.0,
+                    exchange_count: c[:exchanges].size
+                  )
+                  message = if analysis
+                              "conflict marked stale — #{analysis[:analysis]} (recommendation: #{analysis[:recommendation]})"
+                            else
+                              "conflict marked stale — no resolution after #{timeout} seconds"
+                            end
 
                   conflict_log.add_exchange(c[:conflict_id], speaker: :system, message: message)
                 end
@@ -96,7 +105,7 @@ module Legion
               end
 
               def recommended_posture(severity:, **)
-                posture = Helpers::Severity.recommended_posture(severity)
+                posture = Legion::Extensions::Agentic::Social::Conflict::Helpers::Severity.recommended_posture(severity)
                 log.debug "[conflict] posture: severity=#{severity} posture=#{posture}"
                 { severity: severity, posture: posture }
               end
@@ -104,7 +113,7 @@ module Legion
               private
 
               def conflict_log
-                @conflict_log ||= Helpers::ConflictLog.new
+                @conflict_log ||= Legion::Extensions::Agentic::Social::Conflict::Helpers::ConflictLog.new
               end
 
               def conflict_age_seconds(conflict)

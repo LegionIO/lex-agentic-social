@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/social/helpers/settings_validation'
+require 'legion/extensions/agentic/social/moral_reasoning/helpers/moral_foundation'
+require 'legion/extensions/agentic/social/moral_reasoning/helpers/dilemma'
+
 module Legion
   module Extensions
     module Agentic
@@ -60,8 +64,8 @@ module Legion
             end
 
             class MoralEngine
-              include Constants
-              include FrameworkEvaluators
+              include Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Constants
+              include Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::FrameworkEvaluators
 
               KOHLBERG_STAGE_DESCRIPTIONS = {
                 obedience:        'Avoid punishment; obey authority unconditionally',
@@ -84,31 +88,34 @@ module Legion
               attr_reader :stage, :dilemmas, :principles, :history
 
               def initialize
-                @foundations = MORAL_FOUNDATIONS.to_h { |f| [f, MoralFoundation.new(id: f)] }
+                @foundations = MORAL_FOUNDATIONS.to_h { |f| [f, Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::MoralFoundation.new(id: f)] }
                 @principles  = []
                 @dilemmas    = {}
                 @stage       = :social_contract
                 @history     = []
               end
 
-              def evaluate_action(action:, affected_foundations:, domain: :general)
+              def evaluate_action(action:, affected_foundations:, domain: :general, **)
                 score = score_foundations(affected_foundations)
                 normalized = affected_foundations.empty? ? 0.0 : score / affected_foundations.size
                 add_history(type: :evaluation, action: action, domain: domain, score: normalized)
                 { action: action, domain: domain, score: normalized, foundations: affected_foundations }
               end
 
-              def pose_dilemma(description:, options:, domain: :general, severity: 0.5)
-                return { success: false, reason: :max_dilemmas_reached } if @dilemmas.size >= MAX_DILEMMAS
+              def pose_dilemma(description:, options:, domain: :general, severity: nil, **)
+                policy = Legion::Extensions::Agentic::Social.settings[:moral_reasoning]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.moral_reasoning!(policy: policy)
+                return { success: false, reason: :max_dilemmas_reached } if @dilemmas.size >= policy[:max_dilemmas]
 
                 id = generate_id('dilemma')
-                dilemma = Dilemma.new(id: id, description: description, options: options,
-                                      domain: domain, severity: severity)
+                dilemma = Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Dilemma.new(
+                  id: id, description: description, options: options, domain: domain, severity: severity
+                )
                 @dilemmas[id] = dilemma
                 { success: true, dilemma: dilemma.to_h }
               end
 
-              def resolve_dilemma(dilemma_id:, option_id:, reasoning:, framework:)
+              def resolve_dilemma(dilemma_id:, option_id:, reasoning:, framework:, **)
                 dilemma = @dilemmas[dilemma_id]
                 return { success: false, reason: :not_found } unless dilemma
                 return { success: false, reason: :already_resolved } if dilemma.resolved?
@@ -116,15 +123,17 @@ module Legion
                 chosen = dilemma.options.find { |o| o[:id] == option_id }
                 return { success: false, reason: :invalid_option } unless chosen
 
+                policy = Legion::Extensions::Agentic::Social.settings[:moral_reasoning]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.moral_reasoning!(policy: policy)
                 dilemma.resolve(option_id: option_id, reasoning: reasoning, framework: framework)
                 reinforce_chosen_foundations(chosen, severity: dilemma.severity)
-                weaken_unchosen_foundations(dilemma.options, option_id)
+                weaken_unchosen_foundations(options: dilemma.options, chosen_id: option_id, amount: policy[:unchosen_impact])
                 add_history(type: :resolution, dilemma_id: dilemma_id, option_id: option_id,
                             framework: framework, severity: dilemma.severity)
                 { success: true, dilemma: dilemma.to_h }
               end
 
-              def apply_framework(dilemma_id:, framework:)
+              def apply_framework(dilemma_id:, framework:, **)
                 dilemma = @dilemmas[dilemma_id]
                 return { success: false, reason: :not_found } unless dilemma
                 return { success: false, reason: :unknown_framework } unless ETHICAL_FRAMEWORKS.include?(framework)
@@ -134,10 +143,13 @@ module Legion
                 { success: true, dilemma_id: dilemma_id, framework: framework, rankings: rankings }
               end
 
-              def add_principle(name:, description:, foundation:, weight: DEFAULT_WEIGHT)
-                return { success: false, reason: :max_principles_reached } if @principles.size >= MAX_PRINCIPLES
+              def add_principle(name:, description:, foundation:, weight: nil, **)
+                policy = Legion::Extensions::Agentic::Social.settings[:moral_reasoning]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.moral_reasoning!(policy: policy)
+                return { success: false, reason: :max_principles_reached } if @principles.size >= policy[:max_principles]
                 return { success: false, reason: :unknown_foundation } unless MORAL_FOUNDATIONS.include?(foundation)
 
+                weight = policy[:default_weight] if weight.nil?
                 principle = {
                   id:          generate_id('principle'),
                   name:        name,
@@ -151,11 +163,13 @@ module Legion
               end
 
               def moral_development
+                policy = Legion::Extensions::Agentic::Social.settings[:moral_reasoning]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.moral_reasoning!(policy: policy)
                 resolved = resolved_dilemmas
-                return { advanced: false, stage: @stage, reason: :insufficient_resolutions } if resolved.size < 3
+                return { advanced: false, stage: @stage, reason: :insufficient_resolutions } if resolved.size < policy[:min_development_resolutions]
 
                 avg_severity = resolved.sum(&:severity) / resolved.size.to_f
-                complexity_met = avg_severity >= 0.4 && resolved.size >= 5
+                complexity_met = avg_severity >= policy[:advancement_severity] && resolved.size >= policy[:min_advancement_resolutions]
                 current_idx = KOHLBERG_STAGES.index(@stage)
 
                 if complexity_met && current_idx < KOHLBERG_STAGES.size - 1
@@ -216,15 +230,17 @@ module Legion
                 end
               end
 
-              def weaken_unchosen_foundations(options, chosen_id)
+              def weaken_unchosen_foundations(options:, chosen_id:, amount:, **)
                 options.reject { |o| o[:id] == chosen_id }.each do |option|
-                  option.fetch(:foundations, []).each { |fid| @foundations[fid]&.weaken(amount: 0.5) }
+                  option.fetch(:foundations, []).each { |fid| @foundations[fid]&.weaken(amount: amount) }
                 end
               end
 
               def add_history(entry)
+                policy = Legion::Extensions::Agentic::Social.settings[:moral_reasoning]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.moral_reasoning!(policy: policy)
                 @history << entry.merge(timestamp: Time.now.utc)
-                @history.shift if @history.size > MAX_HISTORY
+                @history.shift(@history.size - policy[:history_limit]) if @history.size > policy[:history_limit]
               end
 
               def generate_id(prefix)

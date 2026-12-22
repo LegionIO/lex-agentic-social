@@ -66,29 +66,46 @@ RSpec.describe Legion::Extensions::Agentic::Social::Attachment::Helpers::Attachm
       expect(entry).to have_key(:tags)
     end
 
-    it 'tags with bond, attachment, and agent_id' do
+    it 'keeps the attachment private and uses a bounded subject tag without the name' do
       entry = store.to_apollo_entries.first
-      expect(entry[:tags]).to include('bond', 'attachment', 'partner-1')
+      expect(entry).to include(source_channel: 'gaia', access_scope: 'private', identity_principal_id: nil)
+      expect(entry[:tags]).to include('bond', 'attachment', a_string_matching(/\Asubject:[0-9a-f]{56}\z/))
+      expect(entry[:tags]).not_to include('partner-1')
     end
 
     it 'adds partner tag when BondRegistry says partner' do
-      bond_registry = class_double('Legion::Gaia::BondRegistry')
-      stub_const('Legion::Gaia::BondRegistry', bond_registry)
-      allow(bond_registry).to receive(:partner?).with('partner-1').and_return(true)
+      stub_const('Legion::Gaia::BondRegistry', Module.new do
+        def self.partner?(identity:, **)
+          identity == 'partner-1'
+        end
+      end)
       entry = store.to_apollo_entries.first
       expect(entry[:tags]).to include('partner')
     end
   end
 
   describe '#from_apollo' do
+    it 'reports a malformed snapshot without its body, cause or local paths' do
+      allow(mock_store).to receive(:query).and_return({ success: true, results: [{ content: '{private snapshot' }] })
+      expect(store).to receive(:handle_exception).with(
+        an_instance_of(Legion::JSON::ParseError), level: :warn, operation: :decode_attachment
+      ) do |error|
+        expect(error.message).not_to include('private snapshot')
+        expect(error.data).to be_nil
+        expect(error.cause).to be_nil
+        expect(error.backtrace).not_to be_empty
+        expect(error.backtrace.join).not_to include('/', 'private snapshot')
+      end
+      store.from_apollo(store: mock_store)
+    end
+
     let(:mock_store) { double('apollo_local') }
 
     it 'restores models from query results' do
       model = Legion::Extensions::Agentic::Social::Attachment::Helpers::AttachmentModel.new(agent_id: 'p1')
       model.instance_variable_set(:@attachment_strength, 0.6)
       model.instance_variable_set(:@bond_stage, :established)
-      content = Legion::JSON.dump(model.to_h) if defined?(Legion::JSON)
-      content ||= JSON.dump(model.to_h)
+      content = Legion::JSON.dump(model.to_h)
 
       allow(mock_store).to receive(:query)
         .with(text: 'bond attachment', tags: %w[bond attachment])
@@ -105,8 +122,13 @@ RSpec.describe Legion::Extensions::Agentic::Social::Attachment::Helpers::Attachm
       expect(store.from_apollo(store: mock_store)).to be false
     end
 
+    it 'propagates programming errors in the snapshot query' do
+      allow(mock_store).to receive(:query).and_raise(ArgumentError, 'bad keyword')
+      expect { store.from_apollo(store: mock_store) }.to raise_error(ArgumentError, 'bad keyword')
+    end
+
     it 'returns false on error' do
-      allow(mock_store).to receive(:query).and_raise(StandardError, 'db error')
+      allow(mock_store).to receive(:query).and_raise(Sequel::DatabaseError, 'db error')
       expect(store.from_apollo(store: mock_store)).to be false
     end
   end

@@ -10,12 +10,12 @@ module Legion
       module Social
         module Social
           class Client
-            include Runners::Social
+            include Legion::Extensions::Agentic::Social::Social::Runners::Social
 
             attr_reader :social_graph
 
             def initialize(social_graph: nil, **)
-              @social_graph = social_graph || Helpers::SocialGraph.new
+              @social_graph = social_graph || Legion::Extensions::Agentic::Social::Social::Helpers::SocialGraph.new
             end
           end
         end

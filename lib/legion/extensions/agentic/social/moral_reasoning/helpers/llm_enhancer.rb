@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require 'timeout'
+require 'legion/llm'
+require 'legion/extensions/agentic/social/moral_reasoning/helpers/constants'
+
 module Legion
   module Extensions
     module Agentic
@@ -14,62 +18,39 @@ module Legion
                 Output structured reasoning, not opinions. Be concise.
               PROMPT
 
+              extend Legion::LLM::Helper
+
               module_function
 
-              def available?
-                !!(defined?(Legion::LLM) && Legion::LLM.respond_to?(:started?) && Legion::LLM.started?)
-              rescue StandardError => _e
-                false
-              end
+              def evaluate_action(action:, description:, foundations:, **)
+                return unless llm_connected?
 
-              def evaluate_action(action:, description:, foundations:)
-                response = llm_ask(build_evaluate_action_prompt(action: action, description: description,
-                                                                foundations: foundations))
-                parse_evaluate_action_response(response)
-              rescue StandardError => e
-                Legion::Logging.warn "[moral_reasoning:llm] evaluate_action failed: #{e.message}"
+                prompt = build_evaluate_action_prompt(action: action, description: description, foundations: foundations)
+                response = llm_chat(
+                  message: prompt, system: SYSTEM_PROMPT,
+                  caller: { extension: 'lex-agentic-social', mode: :moral_reasoning },
+                  debate: false, tools: [], tool_choice: { mode: :none }
+                )
+                parse_evaluate_action_response(text: response.message[:content])
+              rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
+                handle_exception(e, level: :warn, operation: :evaluate_action)
                 nil
               end
 
-              def resolve_dilemma(dilemma_description:, options:, framework:)
-                response = llm_ask(build_resolve_dilemma_prompt(dilemma_description: dilemma_description,
-                                                                options: options, framework: framework))
-                parse_resolve_dilemma_response(response)
-              rescue StandardError => e
-                Legion::Logging.warn "[moral_reasoning:llm] resolve_dilemma failed: #{e.message}"
+              def resolve_dilemma(dilemma_description:, options:, framework:, **)
+                return unless llm_connected?
+
+                prompt = build_resolve_dilemma_prompt(dilemma_description: dilemma_description, options: options, framework: framework)
+                response = llm_chat(
+                  message: prompt, system: SYSTEM_PROMPT,
+                  caller: { extension: 'lex-agentic-social', mode: :moral_reasoning },
+                  debate: false, tools: [], tool_choice: { mode: :none }
+                )
+                parse_resolve_dilemma_response(text: response.message[:content], options: options)
+              rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
+                handle_exception(e, level: :warn, operation: :resolve_dilemma)
                 nil
               end
-
-              def llm_ask(prompt)
-                if pipeline_available?
-                  response = Legion::LLM::Pipeline::GaiaCaller.chat(
-                    message: prompt,
-                    phase:   'moral_reasoning',
-                    caller:  { extension: 'lex-agentic-social', mode: :moral_reasoning }
-                  )
-                  content = response&.message&.dig(:content)
-                  ::Struct.new(:content).new(content) if content
-                else
-                  response = Legion::LLM.chat(
-                    message: [
-                      { role: 'system', content: SYSTEM_PROMPT },
-                      { role: 'user', content: prompt }
-                    ],
-                    caller:  { extension: 'lex-agentic-social', mode: :moral_reasoning }
-                  )
-                  response.respond_to?(:content) ? response : response.ask(prompt)
-                end
-              end
-              private_class_method :llm_ask
-
-              def pipeline_available?
-                !!(defined?(Legion::LLM::Pipeline::GaiaCaller) &&
-                   Legion::LLM.respond_to?(:pipeline_enabled?) &&
-                   Legion::LLM.pipeline_enabled?)
-              rescue StandardError => _e
-                false
-              end
-              private_class_method :pipeline_available?
 
               def build_evaluate_action_prompt(action:, description:, foundations:)
                 foundation_lines = foundations.map { |name, strength| "  #{name}: #{strength.round(3)}" }.join("\n")
@@ -93,25 +74,28 @@ module Legion
               end
               private_class_method :build_evaluate_action_prompt
 
-              def parse_evaluate_action_response(response)
-                return nil unless response&.content
+              def parse_evaluate_action_response(text:, **)
+                return unless text.is_a?(String)
 
-                text            = response.content
                 reasoning_match = text.match(/REASONING:\s*(.+?)(?=\nIMPACT:|\z)/im)
                 impact_match    = text.match(/IMPACT:\s*(.+)/i)
                 return nil unless reasoning_match && impact_match
 
-                foundation_impacts = parse_impact_string(impact_match.captures.first.strip)
+                foundation_impacts = parse_impact_string(impact_str: impact_match.captures.first.strip)
                 return nil if foundation_impacts.empty?
 
                 { reasoning: reasoning_match.captures.first.strip, foundation_impacts: foundation_impacts }
               end
               private_class_method :parse_evaluate_action_response
 
-              def parse_impact_string(impact_str)
+              def parse_impact_string(impact_str:, **)
                 impact_str.split('|').each_with_object({}) do |pair, hash|
-                  key, val = pair.strip.split('=')
-                  hash[key.strip.to_sym] = val.strip.to_f.clamp(-1.0, 1.0) if key && val
+                  name, value = pair.strip.split('=', 2)
+                  foundation = name&.strip&.to_sym
+                  next unless Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Constants::MORAL_FOUNDATIONS.include?(foundation)
+
+                  impact = Float(value, exception: false)
+                  hash[foundation] = impact.clamp(-1.0, 1.0) if impact&.finite?
                 end
               end
               private_class_method :parse_impact_string
@@ -139,18 +123,23 @@ module Legion
               end
               private_class_method :build_resolve_dilemma_prompt
 
-              def parse_resolve_dilemma_response(response)
-                return nil unless response&.content
+              def parse_resolve_dilemma_response(text:, options:, **)
+                return unless text.is_a?(String)
 
-                text             = response.content
                 chosen_match     = text.match(/CHOSEN:\s*(.+)/i)
-                confidence_match = text.match(/CONFIDENCE:\s*([\d.]+)/i)
+                confidence_match = text.match(/CONFIDENCE:[ \t]*(.+)/i)
                 reasoning_match  = text.match(/REASONING:\s*(.+)/im)
                 return nil unless chosen_match && confidence_match && reasoning_match
 
+                chosen = chosen_match.captures.first.strip
+                return unless options.any? { |option| (option[:id] || option[:action]).to_s == chosen }
+
+                confidence = Float(confidence_match.captures.first.strip, exception: false)
+                return unless confidence&.finite?
+
                 {
-                  chosen_option: chosen_match.captures.first.strip,
-                  confidence:    confidence_match.captures.first.strip.to_f.clamp(0.0, 1.0),
+                  chosen_option: chosen,
+                  confidence:    confidence.clamp(0.0, 1.0),
                   reasoning:     reasoning_match.captures.first.strip
                 }
               end

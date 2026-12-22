@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+require 'legion/extensions/agentic/social/mirror/helpers/mirror_engine'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,11 +10,10 @@ module Legion
         module Mirror
           module Runners
             module Simulate
-              include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
-                                                          Legion::Extensions::Helpers.const_defined?(:Lex, false)
+              extend self
+              include Legion::Logging::Helper
 
-              def simulate_action(event_id:, confidence: Helpers::Constants::SIMULATION_CONFIDENCE_DEFAULT,
-                                  engine: nil, **)
+              def simulate_action(event_id:, confidence: nil, engine: nil, **)
                 eng = engine || mirror_engine
 
                 event = eng.events.find { |e| e.id == event_id }
@@ -23,7 +25,9 @@ module Legion
                 sim = eng.simulate(event, confidence: confidence)
                 eng.boost_resonance(event.agent_id)
 
-                confidence_label = Helpers::Constants.label_for(Helpers::Constants::CONFIDENCE_LABELS, sim.confidence)
+                confidence_label = Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants.label_for(
+                  Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants::CONFIDENCE_LABELS, sim.confidence
+                )
                 log.debug "[cognitive_mirror] simulated event=#{event_id} " \
                           "confidence_tier=#{confidence_label} resonance=#{sim.emotional_resonance.round(3)}"
 
@@ -43,7 +47,7 @@ module Legion
                 { success: true, simulation_id: simulation_id, accuracy: accuracy.to_f.clamp(0.0, 1.0) }
               end
 
-              def simulation_history(limit: 20, engine: nil, **)
+              def simulation_history(limit: nil, engine: nil, **)
                 eng = engine || mirror_engine
                 history = eng.simulation_history(limit: limit)
                 { success: true, simulations: history, count: history.size }
@@ -51,12 +55,10 @@ module Legion
 
               private
 
-              # mirror_engine is provided by Mirror::Client, which initializes
-              # @mirror_engine once in its constructor and exposes it via attr_reader.
-              # All three runner modules (Observe, Simulate, Resonance) share that
-              # single engine instance through the Client, ensuring state is not isolated.
-              def mirror_engine
-                @mirror_engine ||= Helpers::MirrorEngine.new
+              def mirror_engine(**)
+                return Legion::Extensions::Agentic::Social::Mirror::Helpers::MirrorEngine.hosted if is_a?(Module)
+
+                @mirror_engine ||= Legion::Extensions::Agentic::Social::Mirror::Helpers::MirrorEngine.new
               end
             end
           end

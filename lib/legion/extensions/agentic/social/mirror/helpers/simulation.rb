@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'securerandom'
+require 'legion/extensions/agentic/social/helpers/settings_validation'
 
 module Legion
   module Extensions
@@ -12,8 +13,11 @@ module Legion
               attr_reader :id, :event_id, :simulated_outcome, :confidence, :emotional_resonance, :simulated_at
               attr_accessor :accuracy_score
 
-              def initialize(event_id:, simulated_outcome:, confidence: Constants::SIMULATION_CONFIDENCE_DEFAULT,
-                             emotional_resonance: Constants::DEFAULT_RESONANCE)
+              def initialize(event_id:, simulated_outcome:, confidence: nil, emotional_resonance: nil, **)
+                policy = Legion::Extensions::Agentic::Social.settings[:mirror]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.mirror!(policy: policy)
+                confidence = policy[:simulation_confidence] if confidence.nil?
+                emotional_resonance = policy[:default_resonance] if emotional_resonance.nil?
                 @id                  = SecureRandom.uuid
                 @event_id            = event_id
                 @simulated_outcome   = simulated_outcome

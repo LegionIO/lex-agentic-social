@@ -28,6 +28,26 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Mor
     end
   end
 
+  it 'honors configured capacity and advancement limits without dropping existing principles' do
+    settings = { default_weight: 0.6, default_severity: 0.8, max_dilemmas: 1, max_principles: 1, history_limit: 1,
+                 min_development_resolutions: 1, min_advancement_resolutions: 1, advancement_severity: 0.7, unchosen_impact: 0.0 }
+    Legion::Settings.with_overlay(extensions: { agentic: { social: { moral_reasoning: settings } } }) do
+      input = { name: 'Care', description: 'Consider others', foundation: :care }
+      expect(engine.add_principle(**input)[:principle][:weight]).to eq(0.6)
+      expect(engine.add_principle(**input)).to include(reason: :max_principles_reached)
+      item = engine.pose_dilemma(description: 'fixture', options: options).fetch(:dilemma)
+      expect(item[:severity]).to eq(0.8)
+      expect(engine.pose_dilemma(description: 'extra', options: [])).to include(reason: :max_dilemmas_reached)
+      engine.evaluate_action(action: 'fixture', affected_foundations: %i[care])
+      before = engine.foundation_profile[:loyalty][:weight]
+      engine.resolve_dilemma(dilemma_id: item[:id], option_id: 'opt_a', reasoning: 'fixture', framework: :care)
+      expect(engine.foundation_profile[:loyalty][:weight]).to eq(before)
+      expect(engine.history).to contain_exactly(include(type: :resolution))
+      expect(engine.moral_development).to include(advanced: true, stage: :universal_ethics)
+    end
+    expect(engine.principles.first[:weight]).to eq(0.6)
+  end
+
   describe '#evaluate_action' do
     it 'returns a score for an action' do
       result = engine.evaluate_action(action: 'help_stranger', affected_foundations: %i[care fairness])

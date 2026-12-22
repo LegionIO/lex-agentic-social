@@ -137,7 +137,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Attachment::Helpers::Attachm
       model.instance_variable_set(:@attachment_strength, 0.65)
       model.instance_variable_set(:@bond_stage, :established)
       model.instance_variable_set(:@interaction_count, 55)
-      restored = described_class.from_h(model.to_h)
+      restored = described_class.from_h(hash: model.to_h, trace_id: 1)
       expect(restored.to_h).to eq(model.to_h)
     end
   end

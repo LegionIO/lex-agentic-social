@@ -10,10 +10,10 @@ module Legion
       module Social
         module Conflict
           class Client
-            include Runners::Conflict
+            include Legion::Extensions::Agentic::Social::Conflict::Runners::Conflict
 
             def initialize(**)
-              @conflict_log = Helpers::ConflictLog.new
+              @conflict_log = Legion::Extensions::Agentic::Social::Conflict::Helpers::ConflictLog.new
             end
 
             private

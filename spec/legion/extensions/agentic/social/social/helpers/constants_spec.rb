@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Legion::Extensions::Agentic::Social::Social::Helpers::Constants do
+  let(:defaults) { Legion::Extensions::Agentic::Social.default_settings[:social_graph] }
+
   describe 'ROLES' do
     it 'contains exactly 6 roles' do
       expect(described_class::ROLES.size).to eq(6)
@@ -35,7 +37,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Social::Helpers::Constants d
     end
 
     it 'has weights summing to 1.0' do
-      total = described_class::REPUTATION_DIMENSIONS.values.sum { |c| c[:weight] }
+      total = defaults[:reputation_weights].values.sum
       expect(total).to be_within(0.001).of(1.0)
     end
 
@@ -49,18 +51,18 @@ RSpec.describe Legion::Extensions::Agentic::Social::Social::Helpers::Constants d
 
   describe 'STANDING_LEVELS' do
     it 'is ordered from highest to lowest threshold' do
-      thresholds = described_class::STANDING_LEVELS.values
+      thresholds = defaults[:standing_thresholds].values
       expect(thresholds).to eq(thresholds.sort.reverse)
     end
 
     it 'has exemplary as the highest standing' do
-      expect(described_class::STANDING_LEVELS.keys.first).to eq(:exemplary)
+      expect(described_class::STANDING_LEVELS.first).to eq(:exemplary)
     end
   end
 
   describe 'COHESION_LEVELS' do
     it 'is ordered from highest to lowest threshold' do
-      thresholds = described_class::COHESION_LEVELS.values
+      thresholds = defaults[:cohesion_thresholds].values
       expect(thresholds).to eq(thresholds.sort.reverse)
     end
   end
@@ -75,25 +77,25 @@ RSpec.describe Legion::Extensions::Agentic::Social::Social::Helpers::Constants d
     end
   end
 
-  describe 'scalar constants' do
-    it 'has REPUTATION_ALPHA between 0 and 1' do
-      expect(described_class::REPUTATION_ALPHA).to be_between(0.0, 1.0)
+  describe 'scalar defaults' do
+    it 'has reputation_alpha between 0 and 1' do
+      expect(defaults[:reputation_alpha]).to be_between(0.0, 1.0)
     end
 
-    it 'has positive MAX_GROUPS' do
-      expect(described_class::MAX_GROUPS).to be > 0
+    it 'has positive max_groups' do
+      expect(defaults[:max_groups]).to be > 0
     end
 
-    it 'has positive MAX_GROUP_MEMBERS' do
-      expect(described_class::MAX_GROUP_MEMBERS).to be > 0
+    it 'bounds groups by their original capacity' do
+      expect(defaults[:max_groups]).to eq(20)
     end
 
-    it 'has positive RECIPROCITY_WINDOW' do
-      expect(described_class::RECIPROCITY_WINDOW).to be > 0
+    it 'has positive reciprocity_window' do
+      expect(defaults[:reciprocity_window]).to be > 0
     end
 
-    it 'has INFLUENCE_DECAY between 0 and 1' do
-      expect(described_class::INFLUENCE_DECAY).to be_between(0.0, 1.0)
+    it 'has a fractional cohesion penalty' do
+      expect(defaults[:violation_penalty]).to eq(0.1)
     end
   end
 end

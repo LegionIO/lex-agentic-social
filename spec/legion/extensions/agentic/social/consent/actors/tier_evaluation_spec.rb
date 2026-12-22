@@ -1,17 +1,7 @@
 # frozen_string_literal: true
 
-# Stub the base class before loading the actor
-module Legion
-  module Extensions
-    module Actors
-      class Every; end # rubocop:disable Lint/EmptyClass
-    end
-  end
-end
-
-$LOADED_FEATURES << 'legion/extensions/actors/every'
-
-require_relative '../../../../../../../lib/legion/extensions/agentic/social/consent/actors/tier_evaluation'
+require 'spec_helper'
+require 'legion/extensions/agentic/social/consent/actors/tier_evaluation'
 
 RSpec.describe Legion::Extensions::Agentic::Social::Consent::Actor::TierEvaluation do
   subject(:actor) { described_class.new }

@@ -1,5 +1,13 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+require 'legion/extensions/agentic/social/settings'
+require 'legion/extensions/agentic/social/moral_reasoning/helpers/constants'
+require 'legion/extensions/agentic/social/moral_reasoning/helpers/moral_foundation'
+require 'legion/extensions/agentic/social/moral_reasoning/helpers/dilemma'
+require 'legion/extensions/agentic/social/moral_reasoning/helpers/moral_engine'
+require 'legion/extensions/agentic/social/moral_reasoning/helpers/llm_enhancer'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,67 +15,43 @@ module Legion
         module MoralReasoning
           module Runners
             module MoralReasoning
-              include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
-                                                          Legion::Extensions::Helpers.const_defined?(:Lex, false)
+              include Legion::Logging::Helper
+              extend self
 
               def evaluate_moral_action(action:, affected_foundations:, domain: :general, description: nil, **)
-                log.debug "[moral_reasoning] evaluate_action: action=#{action} domain=#{domain}"
-
-                if Helpers::LlmEnhancer.available?
-                  current_foundations = engine.foundation_profile.transform_values { |f| f[:weight] }
-                  llm_result = Helpers::LlmEnhancer.evaluate_action(
-                    action:      action,
-                    description: description.to_s,
-                    foundations: current_foundations
-                  )
-                  if llm_result
-                    log.debug "[moral_reasoning] using LLM evaluation for action=#{action}"
-                    result = engine.evaluate_action(
-                      action:               action,
-                      affected_foundations: affected_foundations,
-                      domain:               domain
-                    )
-                    return { success: true, source: :llm, reasoning: llm_result[:reasoning],
-                             foundation_impacts: llm_result[:foundation_impacts] }.merge(result)
-                  end
-                end
-
+                log.debug "[moral_reasoning] evaluate_action: domain=#{domain}"
+                analysis = Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::LlmEnhancer.evaluate_action(
+                  action:      action,
+                  description: description.to_s,
+                  foundations: engine.foundation_profile.transform_values { |foundation| foundation[:weight] }
+                )
                 result = engine.evaluate_action(action: action, affected_foundations: affected_foundations, domain: domain)
-                { success: true, source: :mechanical }.merge(result)
+                return result.merge(success: true, source: :mechanical) unless analysis
+
+                result.merge(success: true, source: :llm, reasoning: analysis[:reasoning], foundation_impacts: analysis[:foundation_impacts])
               end
 
-              def pose_moral_dilemma(description:, options:, domain: :general, severity: 0.5, **)
-                log.info "[moral_reasoning] pose_dilemma: domain=#{domain} severity=#{severity}"
+              def pose_moral_dilemma(description:, options:, domain: :general, severity: nil, **)
+                log.info "[moral_reasoning] pose_dilemma: domain=#{domain}"
                 engine.pose_dilemma(description: description, options: options, domain: domain, severity: severity)
               end
 
               def resolve_moral_dilemma(dilemma_id:, option_id:, reasoning:, framework:, **)
                 log.info "[moral_reasoning] resolve_dilemma: id=#{dilemma_id} framework=#{framework}"
 
-                if Helpers::LlmEnhancer.available?
-                  dilemma = engine.dilemmas[dilemma_id]
-                  if dilemma && !dilemma.resolved?
-                    llm_result = Helpers::LlmEnhancer.resolve_dilemma(
-                      dilemma_description: dilemma.description,
-                      options:             dilemma.options,
-                      framework:           framework
-                    )
-                    if llm_result
-                      log.debug "[moral_reasoning] using LLM resolution for dilemma=#{dilemma_id}"
-                      result = engine.resolve_dilemma(
-                        dilemma_id: dilemma_id,
-                        option_id:  option_id,
-                        reasoning:  llm_result[:reasoning],
-                        framework:  framework
-                      )
-                      return result.merge(source: :llm, llm_chosen: llm_result[:chosen_option],
-                                          llm_confidence: llm_result[:confidence])
-                    end
-                  end
+                dilemma = engine.dilemmas[dilemma_id]
+                if dilemma && !dilemma.resolved? && dilemma.options.any? { |option| option[:id] == option_id }
+                  analysis = Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::LlmEnhancer.resolve_dilemma(
+                    dilemma_description: dilemma.description,
+                    options:             dilemma.options,
+                    framework:           framework
+                  )
                 end
+                reasoning = analysis[:reasoning] if analysis && analysis[:chosen_option].to_s == option_id.to_s
+                result = engine.resolve_dilemma(dilemma_id: dilemma_id, option_id: option_id, framework: framework, reasoning: reasoning)
+                return result unless result[:success] && analysis
 
-                engine.resolve_dilemma(dilemma_id: dilemma_id, option_id: option_id,
-                                       reasoning: reasoning, framework: framework)
+                result.merge(source: :llm, llm_chosen: analysis[:chosen_option], llm_confidence: analysis[:confidence])
               end
 
               def apply_ethical_framework(dilemma_id:, framework:, **)
@@ -75,7 +59,7 @@ module Legion
                 engine.apply_framework(dilemma_id: dilemma_id, framework: framework)
               end
 
-              def add_moral_principle(name:, description:, foundation:, weight: Helpers::Constants::DEFAULT_WEIGHT, **)
+              def add_moral_principle(name:, description:, foundation:, weight: nil, **)
                 log.info "[moral_reasoning] add_principle: name=#{name} foundation=#{foundation}"
                 engine.add_principle(name: name, description: description, foundation: foundation, weight: weight)
               end
@@ -110,7 +94,7 @@ module Legion
               private
 
               def engine
-                @engine ||= Helpers::MoralEngine.new
+                @engine ||= Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::MoralEngine.new
               end
             end
           end

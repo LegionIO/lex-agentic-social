@@ -137,44 +137,48 @@ RSpec.describe Legion::Extensions::Agentic::Social::Consent::Runners::Consent do
       expect(result[:error]).to eq('no_pending_approval')
     end
 
-    it 'rejects expired approval without relying on a scheduled expiry sweep' do
-      now = Time.utc(2026, 10, 29)
+    it 'rejects an expired approval even before the scheduled expiry sweep runs' do
+      now = Time.utc(2026, 12, 18)
+      timeout = Legion::Extensions::Agentic::Social.default_settings[:consent][:approval_timeout_seconds]
       allow(Time).to receive(:now).and_return(now)
       client.request_autonomous_approval(domain: 'email')
-      timeout = Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap::APPROVAL_TIMEOUT
       allow(Time).to receive(:now).and_return(now + timeout + 1)
 
-      expect(client.approve_promotion(domain: 'email', approved_by: 'admin')[:approved]).to be false
-      expect(client.check_consent(domain: 'email')[:allowed]).to be false
-      expect(client.request_autonomous_approval(domain: 'email')[:requested]).to be true
+      result = client.approve_promotion(domain: 'email', approved_by: 'admin')
+      expect(result).to eq(approved: false, error: 'approval_expired')
+      expect(client.check_consent(domain: 'email')).to include(allowed: false, tier: :consult)
+      expect(client.request_autonomous_approval(domain: 'email')).to include(requested: true)
     end
 
-    it 'does not let an old approval undo a subsequent demotion in another domain' do
+    it 'invalidates stale approvals after a tier change in that domain only' do
       client.request_autonomous_approval(domain: 'email')
       client.request_autonomous_approval(domain: 'calendar')
       client.apply_tier_change(domain: 'email', new_tier: :human_only)
 
-      expect(client.approve_promotion(domain: 'email', approved_by: 'admin')[:approved]).to be false
-      expect(client.check_consent(domain: 'email')[:human_only]).to be true
-      expect(client.approve_promotion(domain: 'calendar', approved_by: 'admin')[:approved]).to be true
-      expect(client.check_consent(domain: 'email')[:allowed]).to be false
+      result = client.approve_promotion(domain: 'email', approved_by: 'admin')
+      expect(result).to eq(approved: false, error: 'no_pending_approval')
+      expect(client.approve_promotion(domain: 'calendar', approved_by: 'admin')).to include(approved: true)
+      expect(client.check_consent(domain: 'email')).to include(allowed: false, human_only: true)
     end
 
-    it 'does not grant consent from positive calibration or trust feedback' do
+    it 'cannot earn permission through positive partner feedback and trust' do
       calibration = Legion::Extensions::Agentic::Social::Calibration::Client.new
       trust = Legion::Extensions::Agentic::Social::Trust::Client.new
       client.apply_tier_change(domain: 'email', new_tier: :human_only)
       client.request_autonomous_approval(domain: 'calendar')
       20.times do |index|
-        calibration.record_advisory_meta(advisory_id: index, identity: 'alice', advisory_types: [:tone_adjustment])
-        calibration.update_calibration(observation: { identity: 'alice', content: 'thanks' })
-        trust.record_trust_interaction(agent_id: 'alice', positive: true)
+        id = "reply-#{index}"
+        applied = { delivery_status: :returned, adjustment_ids: ["#{id}:tone"] }
+        calibration.record_advisory_meta(identity: 'reader', agent_id: 'agent', advisory_id: id, advisory_types: [:tone_adjustment], applied: applied)
+        calibration.update_calibration(identity: 'reader', agent_id: 'agent', observation: { advisory_id: id, content: 'Perfect!' })
+        trust.record_trust_interaction(agent_id: 'agent', positive: true, partner_identity: 'reader')
       end
 
-      expect(client.check_consent(domain: 'email')[:human_only]).to be true
+      expect(calibration.calibration_weights(identity: 'reader', agent_id: 'agent')[:weights]['tone_adjustment']).to be > 0.7
+      expect(trust.delegatable_agents(partner_identity: 'reader')[:count]).to eq(1)
       expect(client.check_consent(domain: 'calendar')[:allowed]).to be false
       expect(client.approve_promotion(domain: 'calendar', approved_by: 'admin')[:approved]).to be true
-      expect(client.check_consent(domain: 'email')[:allowed]).to be false
+      expect(client.check_consent(domain: 'email')).to include(allowed: false, human_only: true)
     end
   end
 
@@ -247,6 +251,11 @@ RSpec.describe Legion::Extensions::Agentic::Social::Consent::Runners::Consent do
   end
 
   describe '#consent_status' do
+    it 'shows the default tier without creating an unknown domain' do
+      expect(client.consent_status(domain: 'new')).to include(tier: :consult, total: 0, eligible: false)
+      expect(client.consent_status[:count]).to be_zero
+    end
+
     it 'returns domain-specific status' do
       client.record_action(domain: 'email', success: true)
       result = client.consent_status(domain: 'email')

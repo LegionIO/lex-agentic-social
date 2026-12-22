@@ -1,18 +1,6 @@
 # frozen_string_literal: true
 
-# Stub the framework actor base class since legionio gem is not available in test
-module Legion
-  module Extensions
-    module Actors
-      class Every # rubocop:disable Lint/EmptyClass
-      end
-    end
-  end
-end
-
-# Intercept the require in the actor file so it doesn't fail
-$LOADED_FEATURES << 'legion/extensions/actors/every'
-
+require 'spec_helper'
 require 'legion/extensions/agentic/social/trust/actors/decay'
 
 RSpec.describe Legion::Extensions::Agentic::Social::Trust::Actor::Decay do

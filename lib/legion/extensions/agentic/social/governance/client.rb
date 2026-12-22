@@ -10,15 +10,12 @@ module Legion
       module Social
         module Governance
           class Client
-            include Runners::Governance
+            include Legion::Extensions::Agentic::Social::Governance::Runners::Governance
 
-            def initialize(**)
-              @proposal_store = Helpers::Proposal.new
+            # Action validation needs no proposal or storage reads.
+            def initialize(proposal_store: nil, **)
+              @proposal_store = proposal_store
             end
-
-            private
-
-            attr_reader :proposal_store
           end
         end
       end

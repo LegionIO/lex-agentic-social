@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+require 'legion/extensions/agentic/social/mirror/helpers/mirror_engine'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,16 +10,20 @@ module Legion
         module Mirror
           module Runners
             module Resonance
-              include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
-                                                          Legion::Extensions::Helpers.const_defined?(:Lex, false)
+              extend self
+              include Legion::Logging::Helper
 
               def empathic_resonance(agent_id:, engine: nil, **)
                 eng = engine || mirror_engine
                 value = eng.empathic_resonance(agent_id)
                 accuracy = eng.simulation_accuracy_for(agent_id)
 
-                empathy_label   = Helpers::Constants.label_for(Helpers::Constants::EMPATHY_LABELS, value)
-                resonance_label = Helpers::Constants.label_for(Helpers::Constants::RESONANCE_LABELS, value)
+                empathy_label = Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants.label_for(
+                  Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants::EMPATHY_LABELS, value
+                )
+                resonance_label = Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants.label_for(
+                  Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants::RESONANCE_LABELS, value
+                )
 
                 log.debug "[cognitive_mirror] resonance agent=#{agent_id} " \
                           "value=#{value.round(3)} empathy=#{empathy_label}"
@@ -58,7 +65,9 @@ module Legion
                   {
                     agent_id:      id,
                     resonance:     value,
-                    empathy_label: Helpers::Constants.label_for(Helpers::Constants::EMPATHY_LABELS, value)
+                    empathy_label: Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants.label_for(
+                      Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants::EMPATHY_LABELS, value
+                    )
                   }
                 end
 
@@ -67,12 +76,10 @@ module Legion
 
               private
 
-              # mirror_engine is provided by Mirror::Client, which initializes
-              # @mirror_engine once in its constructor and exposes it via attr_reader.
-              # All three runner modules (Observe, Simulate, Resonance) share that
-              # single engine instance through the Client, ensuring state is not isolated.
-              def mirror_engine
-                @mirror_engine ||= Helpers::MirrorEngine.new
+              def mirror_engine(**)
+                return Legion::Extensions::Agentic::Social::Mirror::Helpers::MirrorEngine.hosted if is_a?(Module)
+
+                @mirror_engine ||= Legion::Extensions::Agentic::Social::Mirror::Helpers::MirrorEngine.new
               end
             end
           end

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/actors/every'
+require 'legion/extensions/agentic/social/helpers/settings_validation'
 
 module Legion
   module Extensions
@@ -18,7 +19,9 @@ module Legion
               end
 
               def time
-                300
+                policy = Legion::Extensions::Agentic::Social.settings[:trust]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.trust!(policy: policy)
+                policy[:decay_interval_seconds]
               end
 
               def run_now?

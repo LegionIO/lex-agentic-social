@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+require 'legion/extensions/agentic/social/theory_of_mind/helpers/mental_state_tracker'
+require 'legion/extensions/agentic/social/helpers/settings_validation'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,13 +11,13 @@ module Legion
         module TheoryOfMind
           module Runners
             module TheoryOfMind
-              include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
-                                                          Legion::Extensions::Helpers.const_defined?(:Lex, false)
+              extend self
+              include Legion::Logging::Helper
 
-              def update_theory_of_mind(tick_results: {}, human_observations: [], **)
+              def update_theory_of_mind(tick_results: {}, human_observations: [], identity: nil, **)
                 extract_social_observations(tick_results)
                 extract_mesh_observations(tick_results)
-                process_tom_human_observations(human_observations)
+                process_tom_human_observations(human_observations, identity: identity)
                 tracker.decay_all
 
                 log.debug "[tom] agents=#{tracker.agents_tracked} " \
@@ -39,11 +43,13 @@ module Legion
                 prediction
               end
 
-              def record_outcome(agent_id:, outcome:, **)
-                result = tracker.record_prediction_outcome(agent_id: agent_id, outcome: outcome.to_sym)
-                return { error: 'unknown agent' } unless result
+              def record_outcome(agent_id:, outcome:, prediction_id: nil, **)
+                return { error: 'unknown agent' } unless tracker.agent_models.key?(agent_id)
 
-                log.debug "[tom] outcome for #{agent_id}: #{outcome}"
+                result = tracker.record_prediction_outcome(agent_id: agent_id, prediction_id: prediction_id, outcome: outcome)
+                return { error: 'unmatched prediction or invalid outcome' } unless result
+
+                log.debug '[tom] prediction outcome recorded'
                 { success: true, accuracy: tracker.model_for(agent_id).prediction_accuracy.round(4) }
               end
 
@@ -95,7 +101,7 @@ module Legion
               private
 
               def tracker
-                @tracker ||= Helpers::MentalStateTracker.new
+                @tracker ||= Legion::Extensions::Agentic::Social::TheoryOfMind::Helpers::MentalStateTracker.new
               end
 
               def apply_belief_observation(agent_id, obs)
@@ -105,7 +111,7 @@ module Legion
                   agent_id:   agent_id,
                   domain:     obs[:domain],
                   content:    obs[:belief],
-                  confidence: obs[:confidence] || 0.5,
+                  confidence: obs[:confidence],
                   source:     obs[:source] || :inference
                 )
               end
@@ -122,30 +128,30 @@ module Legion
                 tracker.infer_intention(agent_id: agent_id, action: obs[:action], confidence: obs[:action_confidence] || :possible)
               end
 
-              def process_tom_human_observations(human_observations)
+              def process_tom_human_observations(human_observations, identity:)
                 human_observations.each do |obs|
+                  next unless obs.is_a?(Hash)
+
                   agent_id = obs[:identity].to_s
-                  validate_pending_prediction(agent_id)
+                  next if agent_id.strip.empty? || (identity && identity.to_s != agent_id)
+                  next unless obs.fetch(:source_type, :human_direct).to_s == 'human_direct'
+
+                  # Contact establishes that a channel was used. It says nothing
+                  # about which action was taken or which channel was preferred.
                   build_communication_belief(agent_id, obs)
                   infer_engagement_intention(agent_id, obs) if obs[:direct_address]
-                  infer_channel_preference(agent_id, obs)
                 end
               end
 
-              def validate_pending_prediction(agent_id)
-                pending = tracker.pending_prediction(agent_id: agent_id)
-                return unless pending
-
-                tracker.record_prediction_outcome(agent_id: agent_id, outcome: :correct)
-              end
-
               def build_communication_belief(agent_id, obs)
+                policy = Legion::Extensions::Agentic::Social.settings[:theory_of_mind]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.theory_of_mind!(policy: policy)
                 channel = obs[:channel] || :unknown
                 tracker.update_belief(
                   agent_id:   agent_id,
                   domain:     :communication,
                   content:    channel,
-                  confidence: 0.7,
+                  confidence: policy[:observation_confidence],
                   source:     :direct_observation
                 )
               end
@@ -153,18 +159,6 @@ module Legion
               def infer_engagement_intention(agent_id, obs)
                 confidence = obs[:bond_role] == :partner ? :certain : :likely
                 tracker.infer_intention(agent_id: agent_id, action: :engage, confidence: confidence)
-              end
-
-              def infer_channel_preference(agent_id, obs)
-                return unless obs[:channel]
-
-                tracker.update_belief(
-                  agent_id:   agent_id,
-                  domain:     :channel_preference,
-                  content:    obs[:channel],
-                  confidence: 0.6,
-                  source:     :direct_observation
-                )
               end
 
               def extract_social_observations(tick_results)
@@ -176,7 +170,7 @@ module Legion
                     agent_id:   update[:agent_id],
                     domain:     :social_standing,
                     content:    update[:standing],
-                    confidence: update[:composite] || 0.5,
+                    confidence: update[:composite],
                     source:     :direct_observation
                   )
                 end

@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 RSpec.describe Legion::Extensions::Agentic::Social::Mirror::Helpers::MirrorEngine do
+  let(:defaults) { Legion::Extensions::Agentic::Social.default_settings[:mirror] }
+
   subject(:engine) { described_class.new }
 
   let(:agent_id) { 'agent-alpha' }
@@ -18,9 +20,9 @@ RSpec.describe Legion::Extensions::Agentic::Social::Mirror::Helpers::MirrorEngin
       expect(engine.simulations).to be_empty
     end
 
-    it 'returns DEFAULT_RESONANCE for unknown agents' do
+    it 'returns default_resonance for unknown agents' do
       expect(engine.empathic_resonance('unknown-agent')).to eq(
-        Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants::DEFAULT_RESONANCE
+        defaults[:default_resonance]
       )
     end
   end
@@ -35,8 +37,8 @@ RSpec.describe Legion::Extensions::Agentic::Social::Mirror::Helpers::MirrorEngin
       expect(observe_event).to be_a(Legion::Extensions::Agentic::Social::Mirror::Helpers::MirrorEvent)
     end
 
-    it 'caps events at MAX_EVENTS' do
-      max = Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants::MAX_EVENTS
+    it 'caps events at max_events' do
+      max = defaults[:max_events]
       (max + 5).times { observe_event }
       expect(engine.events.size).to eq(max)
     end
@@ -60,8 +62,8 @@ RSpec.describe Legion::Extensions::Agentic::Social::Mirror::Helpers::MirrorEngin
       expect(engine.simulations).to include(sim)
     end
 
-    it 'caps simulations at MAX_SIMULATIONS' do
-      max = Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants::MAX_SIMULATIONS
+    it 'caps simulations at max_simulations' do
+      max = defaults[:max_simulations]
       (max + 5).times do
         e = observe_event
         engine.simulate(e)
@@ -102,7 +104,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Mirror::Helpers::MirrorEngin
   end
 
   describe '#empathic_resonance' do
-    it 'returns DEFAULT_RESONANCE for new agents' do
+    it 'returns default_resonance for new agents' do
       expect(engine.empathic_resonance('new-agent')).to eq(0.5)
     end
 
@@ -113,9 +115,9 @@ RSpec.describe Legion::Extensions::Agentic::Social::Mirror::Helpers::MirrorEngin
   end
 
   describe '#boost_resonance' do
-    it 'increases resonance by RESONANCE_BOOST' do
+    it 'increases resonance by resonance_boost' do
       engine.boost_resonance(agent_id)
-      expected = (0.5 + Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants::RESONANCE_BOOST).round(10)
+      expected = (0.5 + defaults[:resonance_boost]).round(10)
       expect(engine.empathic_resonance(agent_id)).to be_within(0.0001).of(expected)
     end
 
@@ -126,7 +128,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Mirror::Helpers::MirrorEngin
   end
 
   describe '#decay_resonance' do
-    it 'decreases resonance by RESONANCE_DECAY' do
+    it 'decreases resonance by resonance_decay' do
       engine.boost_resonance(agent_id)
       before = engine.empathic_resonance(agent_id)
       engine.decay_resonance(agent_id)
