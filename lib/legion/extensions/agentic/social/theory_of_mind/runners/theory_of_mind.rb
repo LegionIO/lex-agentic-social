@@ -139,7 +139,6 @@ module Legion
                   # Contact establishes that a channel was used. It says nothing
                   # about which action was taken or which channel was preferred.
                   build_communication_belief(agent_id, obs)
-                  infer_engagement_intention(agent_id, obs) if obs[:direct_address]
                 end
               end
 
@@ -154,11 +153,6 @@ module Legion
                   confidence: policy[:observation_confidence],
                   source:     :direct_observation
                 )
-              end
-
-              def infer_engagement_intention(agent_id, obs)
-                confidence = obs[:bond_role] == :partner ? :certain : :likely
-                tracker.infer_intention(agent_id: agent_id, action: :engage, confidence: confidence)
               end
 
               def extract_social_observations(tick_results)

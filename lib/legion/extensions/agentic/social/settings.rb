@@ -77,7 +77,7 @@ module Legion
             social_graph:    {
               max_groups: GROUP_CAPACITY, reciprocity_window: RECIPROCITY_CAPACITY,
               initial_reputation: 0.5, initial_cohesion: 0.5, reputation_alpha: 0.1, violation_penalty: 0.1,
-              partner_signal: 0.8, peer_signal: 0.5, mesh_peer_weight: 0.1,
+              mesh_peer_weight: 0.1,
               reputation_weights: { reliability: 0.25, competence: 0.25, benevolence: 0.2, integrity: 0.15, influence: 0.15 },
               standing_thresholds: { exemplary: 0.8, respected: 0.6, neutral: 0.4, marginal: 0.2 },
               cohesion_thresholds: { tight: 0.7, moderate: 0.5, loose: 0.3 }

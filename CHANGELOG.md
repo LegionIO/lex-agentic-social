@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.2.4] - 2026-12-22
+
+### Added
+- Accept a verified counterpart and an installation as distinct inputs. Rebuild each attachment from its relationship and project snapshot without updating shared runner state.
+- Compare the latest confirmed contact against that scope's observed intervals. Missing, stale and insufficient evidence cannot establish an unusual gap.
+- Ask whether to consult an already authorized reference for a supported open need, subject to the existing clarification controls. The answer cannot grant access.
+
+### Fixed
+- Separate human choices, verified task checks and contact counts. A conversation alone cannot raise reliability or create a reciprocal exchange or a presumed intention. Retire the role-based `partner_signal` and `peer_signal` settings.
+
 ## [0.2.3] - 2026-12-22
 
 ### Fixed

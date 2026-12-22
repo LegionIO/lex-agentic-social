@@ -1,6 +1,6 @@
 # lex-agentic-social
 
-Version 0.2.3 brings social cognition, governance and multi-agent interaction together under `Legion::Extensions::Agentic::Social`.
+Version 0.2.4 brings social cognition, governance and multi-agent interaction together under `Legion::Extensions::Agentic::Social`.
 
 ## Sub-Modules
 
@@ -63,9 +63,21 @@ Use `partner_identity:` on trust updates and lookups for a specific partner. Pri
 
 For agent-bound receipts, the stored latency and message-length baselines are descriptive. Timing alone leaves a receipt pending so an explicit positive response or correction can still be matched to it.
 
+### Scoped attachment
+
+The host constructs a `Legion::Extensions::Agentic::Social::Attachment::Subject` from a verified identity, its installation and an opaque scope bound to that relationship generation and project. For each accepted contact the host calls `update_attachment` with the subject, previous snapshot and accepted event digest. It commits the returned snapshot and replay marker in the same transaction. The snapshot contains only digests, counters and model values. A failed transaction leaves no changes in a shared runner.
+
+Pass that same scoped snapshot to `reflect_on_bonds` after restart. The attachment model distinguishes the observed counterpart from the installation. Its strength and stage convey no permissions. An optional authorized contact pattern can support an elapsed-gap estimate only when its most recent event matches and enough positive intervals are present. A missing tick supplies no evidence. The host owns quiet periods, candidate persistence and any independent decision about outreach.
+
+### Human choices and verified checks
+
+The host supplies a short-lived `Legion::Extensions::Agentic::Social::TaskEvidence` from one authorized relationship, project and accepted turn. Social counts human choices and verified technical checks separately. It filters the task before applying the evidence window and rejects conflicting duplicates. It never infers human reliability, reciprocity or engagement intentions from a message, its length or a partner label. The old `partner_signal` and `peer_signal` settings no longer affect scores. Explicit peer reputation and exchange operations remain available.
+
 ### Optional clarification
 
 `Legion::Extensions::Agentic::Social::Initiative.evaluate` evaluates one relevant Memory hypothesis for the current answer. The caller supplies a verified `agent_id`, the relationship digest as `identity`, the `hypothesis`, an explicit boolean `enabled`, the epoch time `now` and the already scoped `history`. The result contains only `eligible`, `reason` and an optional `retry_at` deadline. The ordinary answer provider owns any wording in the person's language.
+
+The `reference_choice` reason distinguishes a supported human need or opportunity from the unresolved question of consulting a permitted reference. It requires evidence IDs and explicit support. It observes the same consent, relevance and cooldown rules. Only the reference owner can grant access.
 
 Record delivered exposures as `asked`, with a hashed concept `id`, hashed topic `domain` and epoch `at`. By default, space questions one day apart across the relationship and one week apart per topic. A dismissal or correction suppresses the topic for 30 days. A decline or unwanted suggestion blocks the topic. Withdrawal blocks the relationship until explicitly re-enabled. GAIA owns persistence, consent and the history bound. Missing, malformed or excessive history suppresses clarification. The policy cannot send a message or authorize an action.
 
@@ -104,7 +116,7 @@ The extension validates each section on use. Invalid types, nonfinite values and
 | `attachment` | `strength_weights`, `strength_alpha`, `frequency_saturation`, `variance_min_observations`, `variance_bucket_seconds`, `stage_thresholds`, `style_thresholds`, `base_separation_tolerance` and `separation_tolerance_growth`. Separation counts can be zero. Reflection uses a positive `absence_gap_multiplier` and `health_weights` for strength, reciprocity and consistency. |
 | `mirror` | `max_events` up to 500, `max_simulations` and `history_limit` up to 300, `simulation_confidence`, `default_resonance`, `resonance_boost`, `resonance_decay` and `decay_interval_seconds`. The four ordered `label_upper_bounds` define the same five bands for resonance, empathy and confidence. |
 | `theory_of_mind` | `prediction_alpha`, `observation_confidence`, `default_belief_confidence`, `belief_decay_rate`, `confidence_threshold`, `uncertainty_threshold`, `critical_desires_for_stress`, `intention_confidence_levels` and `desire_priorities`. Set `prediction_history` up to 200, `max_agent_models` up to 100, `max_beliefs_per_agent` up to 50, `max_desires_per_agent` up to 20, and `max_intentions_per_agent` and `recent_actions_limit` up to 10. |
-| `social_graph` | `max_groups` up to 20, `reciprocity_window` up to 50, `initial_reputation`, `initial_cohesion`, `reputation_alpha`, `reputation_weights`, `violation_penalty`, `partner_signal`, `peer_signal`, `mesh_peer_weight`, `standing_thresholds` and `cohesion_thresholds`. |
+| `social_graph` | `max_groups` up to 20, `reciprocity_window` up to 50, `initial_reputation`, `initial_cohesion`, `reputation_alpha`, `reputation_weights`, `violation_penalty`, `mesh_peer_weight`, `standing_thresholds` and `cohesion_thresholds`. |
 | `governance` | `min_council_size` at least 3, `quorum_fraction` from 0.66 to 1, `vote_timeout_seconds` up to 86400, `proposal_load_limit` up to 1000, `vote_sweep_interval_seconds` and `scan_interval_seconds`. |
 
 Explicit positive and negative feedback score `(1 ± feedback_strength) / 2`, giving 0.675 and 0.325 by default. Neutral is always 0.5. GAIA applies its own reaction thresholds, so a small strength can fall inside its neutral range. Suppression applies strictly below `suppression_threshold`.

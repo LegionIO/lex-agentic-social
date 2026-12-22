@@ -71,9 +71,15 @@ module Legion
             return false unless row.is_a?(Hash) && digest?(value: row[:id]) && digest?(value: row[:domain])
             return false unless %i[relevance confidence].all? { |key| nonnegative?(value: row[key]) && row[key] <= 1.0 }
             return false unless %w[explicit inferred].include?(row[:source].to_s)
-            return false unless %w[conflicting_values needs_confirmation].include?(row[:reason].to_s)
 
-            valid_evidence?(row: row)
+            valid_reason?(row: row) && valid_evidence?(row: row)
+          end
+
+          def valid_reason?(row:, **)
+            return true if %w[conflicting_values needs_confirmation].include?(row[:reason].to_s)
+            return false unless row[:reason].to_s == 'reference_choice' && %w[need opportunity].include?(row[:kind])
+
+            row[:supported] == true && row[:unresolved] == true && row[:evidence_ids].is_a?(Array) && row[:evidence_ids].any?
           end
 
           def valid_evidence?(row:, **)
@@ -86,6 +92,9 @@ module Legion
           end
 
           def uncertain?(row:, policy:, **)
+            # The human need is established. Only the choice of whether to
+            # consult an already authorized reference is still open.
+            return true if row[:reason].to_s == 'reference_choice'
             return true if policy[:confirm_conflicts] && row[:reason].to_s == 'conflicting_values'
 
             if policy[:confirm_single_inference] && row[:reason].to_s == 'needs_confirmation' && row[:source].to_s == 'inferred' && (row[:evidence_count] == 1)
@@ -124,7 +133,7 @@ module Legion
             { eligible: reason == :confirm, reason: reason, retry_at: retry_at }
           end
 
-          private_class_method :valid_agent?, :nonnegative?, :digest?, :valid_hypothesis?, :valid_evidence?, :uncertain?,
+          private_class_method :valid_agent?, :nonnegative?, :digest?, :valid_hypothesis?, :valid_reason?, :valid_evidence?, :uncertain?,
                                :withdrawn?, :cooldown, :decision
         end
       end

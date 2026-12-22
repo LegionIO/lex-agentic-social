@@ -223,70 +223,30 @@ RSpec.describe Legion::Extensions::Agentic::Social::Social::Runners::Social do
       expect(result[:reputation_updates]).to be_an(Array)
     end
 
-    it 'processes human_observations and creates agent reputation entries' do
-      obs = [
-        {
-          identity:       'esity',
-          bond_role:      :partner,
-          channel:        :cli,
-          content_type:   :text,
-          content_length: 50,
-          direct_address: false,
-          timestamp:      Time.now.utc
-        }
+    it 'never infers reliability or reciprocity from role, length, channel or direct address' do
+      observations = [
+        { identity: 'reader', bond_role: :partner, channel: :cli, content_type: :text, direct_address: true, content_length: 8 },
+        { identity: 'peer', bond_role: :unknown, channel: :api, content_type: :document, direct_address: false, content_length: 2000 }
       ]
-      host.update_social(tick_results: {}, human_observations: obs)
-      expect(graph.agents_tracked).to be >= 1
-      expect(graph.reputation_scores['esity']).not_to be_nil
-    end
-
-    it 'gives partner observations higher initial confidence than strangers' do
-      partner_obs = [
-        { identity: 'partner_agent', bond_role: :partner, channel: :cli,
-          content_type: :text, content_length: 10, direct_address: false, timestamp: Time.now.utc }
-      ]
-      stranger_obs = [
-        { identity: 'stranger_agent', bond_role: :unknown, channel: :cli,
-          content_type: :text, content_length: 10, direct_address: false, timestamp: Time.now.utc }
-      ]
-
-      graph2 = Legion::Extensions::Agentic::Social::Social::Helpers::SocialGraph.new
-      host2 = Object.new.tap do |obj|
-        obj.extend(described_class)
-        obj.instance_variable_set(:@social_graph, graph2)
+      2.times do
+        expect(host.update_social(human_observations: observations)).to include(ledger_size: 0, agents_tracked: 0, reputation_updates: [])
       end
-
-      host.update_social(tick_results: {}, human_observations: partner_obs)
-      host2.update_social(tick_results: {}, human_observations: stranger_obs)
-
-      partner_score = graph.reputation_scores['partner_agent']
-      stranger_score = graph2.reputation_scores['stranger_agent']
-
-      partner_composite = partner_score.values.sum / partner_score.size.to_f
-      stranger_composite = stranger_score.values.sum / stranger_score.size.to_f
-
-      expect(partner_composite).to be > stranger_composite
+      expect(graph.reputation_scores).to be_empty
+      expect(graph.reciprocity_ledger).to be_empty
     end
 
-    it 'records communication reciprocity for each observation' do
-      obs = [
-        { identity: 'alice', bond_role: :known, channel: :cli,
-          content_type: :text, content_length: 20, direct_address: true, timestamp: Time.now.utc }
-      ]
-      host.update_social(tick_results: {}, human_observations: obs)
-      balance = graph.reciprocity_balance('alice')
-      expect(balance[:received]).to eq(1)
+    it 'retains an explicitly measured peer outcome across otherwise unrelated contact' do
+      host.update_reputation(agent_id: 'peer', dimension: :reliability, signal: 0.9)
+      before = host.agent_reputation(agent_id: 'peer')
+      result = host.update_social(human_observations: [{ identity: 'peer', bond_role: :partner, content_type: :text }])
+      expect(result[:reputation_updates]).to be_empty
+      expect(host.agent_reputation(agent_id: 'peer')).to eq(before)
+      expect(host.reciprocity_status(agent_id: 'peer')).to include(received: 0, given: 0)
     end
 
-    it 'reputation_updates in result includes entries for processed observations' do
-      obs = [
-        { identity: 'bob', bond_role: :partner, channel: :cli,
-          content_type: :text, content_length: 30, direct_address: false, timestamp: Time.now.utc }
-      ]
-      result = host.update_social(tick_results: {}, human_observations: obs)
-      expect(result[:reputation_updates]).not_to be_empty
-      entry = result[:reputation_updates].first
-      expect(entry[:agent_id]).to eq('bob')
+    it 'leaves reliability unknown when a score is missing' do
+      result = host.update_social(tick_results: { trust: { updates: [{ agent_id: 'peer' }] } })
+      expect(result).to include(agents_tracked: 0, reputation_updates: [])
     end
   end
 end

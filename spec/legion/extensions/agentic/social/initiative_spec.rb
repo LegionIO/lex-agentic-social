@@ -63,6 +63,19 @@ RSpec.describe Legion::Extensions::Agentic::Social::Initiative do
     expect(evaluate(hypothesis: explicit.merge(reason: 'conflicting_values'))).to include(eligible: true)
   end
 
+  it 'asks about using a matched reference only for a still open decision on a human need' do
+    row = candidate.merge(kind: 'need', source: 'explicit', confidence: 0.99, reason: 'reference_choice', supported: true, unresolved: true)
+    expect(evaluate(hypothesis: row)).to eq(eligible: true, reason: :confirm, retry_at: nil)
+    expect(evaluate(hypothesis: row, enabled: false)).to include(eligible: false, reason: :disabled)
+    expect(evaluate(hypothesis: row, history: [event(name: 'declined')])).to include(eligible: false, reason: :declined)
+    expect(evaluate(hypothesis: row, history: [event(name: 'asked')])).to include(eligible: false, reason: :recent)
+    expect(evaluate(hypothesis: row.merge(relevance: 0.2))).to include(eligible: false, reason: :irrelevant)
+    [{ kind: 'preference' }, { supported: false }, { unresolved: false }, { supported: 'true' }, { evidence_ids: [] }].each do |change|
+      expect(evaluate(hypothesis: row.merge(change))).to include(eligible: false, reason: :invalid)
+    end
+    expect(evaluate(hypothesis: row.except(:evidence_ids))).to include(eligible: false, reason: :invalid)
+  end
+
   it 'does not infer re-enablement from engagement, time or an earlier enable event' do
     rows = [{ event: 'withdrawn', at: 100 }, { event: :re_enabled, at: 99 }, event(name: 'asked', at: 101)]
     expect(evaluate(history: rows)).to eq(eligible: false, reason: :withdrawn, retry_at: nil)

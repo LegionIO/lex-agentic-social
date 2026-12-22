@@ -10,6 +10,7 @@ require 'legion/extensions/agentic/social/snapshot_subject'
 require 'legion/extensions/agentic/social/attachment/helpers/constants'
 require 'legion/extensions/agentic/social/attachment/helpers/attachment_model'
 require 'legion/extensions/agentic/social/attachment/helpers/attachment_store'
+require 'legion/extensions/agentic/social/attachment/subject'
 
 module Legion
   module Extensions
@@ -21,7 +22,17 @@ module Legion
               extend self
               include Legion::Logging::Helper
 
-              def update_attachment(tick_results: {}, human_observations: [], **)
+              def update_attachment(tick_results: {}, human_observations: [], identity: nil, agent_id: nil, subject: nil, snapshot: nil,
+                                    event_id: nil, **contact)
+                if subject || snapshot || event_id
+                  unless subject.is_a?(Legion::Extensions::Agentic::Social::Attachment::Subject) && subject.matches?(identity: identity, agent_id: agent_id)
+                    return { success: false, agents_updated: 0, reason: :unverified_subject }
+                  end
+
+                  result = subject.accept(snapshot: snapshot, event_id: event_id, channel_id: contact[:channel_id], direct_address: contact[:direct_address])
+                  return result || { success: false, agents_updated: 0, reason: :invalid_snapshot }
+                end
+
                 policy = Legion::Extensions::Agentic::Social.settings[:attachment]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.attachment!(policy: policy)
                 agents = collect_agent_ids(tick_results, human_observations)
@@ -38,7 +49,21 @@ module Legion
                 { agents_updated: agents.size, models: agents.map { |id| attachment_store.get(id)&.to_h } }
               end
 
-              def reflect_on_bonds(identity: nil, agent_id: nil, **)
+              def reflect_on_bonds(identity: nil, agent_id: nil, subject: nil, snapshot: nil, pattern: nil, min_intervals: nil, now: Time.now.utc, **)
+                if subject || snapshot || pattern
+                  unless subject.is_a?(Legion::Extensions::Agentic::Social::Attachment::Subject) && subject.matches?(identity: identity, agent_id: agent_id)
+                    return { success: false, status: :unavailable, reason: :unverified_subject }
+                  end
+
+                  model = subject.restore(snapshot: snapshot)
+                  return { success: false, status: :unavailable, reason: :unverified_snapshot } unless model
+
+                  bond = bond_reflection(model: model, patterns: {}, arc: {})
+                  bond[:interaction_count] = model.interaction_count
+                  bond[:absence_exceeds_pattern] = subject.gap_exceeded?(snapshot: snapshot, pattern: pattern, min_intervals: min_intervals, now: now)
+                  return { success: true, bonds_reflected: 1, partner_bond: bond }
+                end
+
                 store = apollo_local_store
                 return { success: false, error: :no_store } unless store
 
