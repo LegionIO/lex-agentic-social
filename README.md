@@ -171,6 +171,8 @@ Older clients without an agent or delivery envelope can continue reporting a sin
 
 Use `Legion::Extensions::Agentic::Social::Calibration::Client.new(calibration_registry: registry)` to share an explicitly owned registry across clients. The registry separates agents and partners. Deduplication lasts one hour in memory. GAIA owns the durable journal.
 
+After the host has verified a delivery and claimed a human response, its in-process client can call `apply_claimed_feedback` with a stable receipt digest, increasing sequence, the delivered adjustments and one classification. The snapshot stores bounded replay markers with the score and weight history, without retaining message text. An identical retry returns the original score. Conflicting receipts and older unrecognized sequences are rejected. The method is not a runner operation.
+
 GAIA can pass a decoded, owner-scoped weight snapshot and its matching history to `Legion::Extensions::Agentic::Social::Calibration::Helpers::CalibrationStore#restore!(snapshot:, history:)`. The store validates both before applying either. A rejected or erased snapshot returns `false`.
 
 Pass the same verified `partner_identity:` to the trust map's `to_apollo_entries` and `from_apollo` methods to round-trip a single owner's private records through a private store. Owner and peer tags use digests. A deployment read ignores scoped rows, including old rows with raw partner identifiers. Trust and calibration cannot authorize an action or grant consent.

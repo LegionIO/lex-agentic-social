@@ -36,6 +36,7 @@ module Legion
                   [type.to_s, Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::NEUTRAL_SCORE]
                 end
                 @history = {}
+                @claims = []
                 @partner_baselines = { 'avg_latency' => nil, 'avg_length' => nil }
                 @dirty = false
                 @mutex = Mutex.new
@@ -57,6 +58,7 @@ module Legion
                   @receipts = nil
                   @weights.transform_values! { Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::NEUTRAL_SCORE }
                   @history.clear
+                  @claims.clear
                   @partner_baselines.transform_values! { nil }
                   @dirty = false
                 end
@@ -102,6 +104,35 @@ module Legion
                 end
               end
 
+              def apply_claimed_feedback(receipt_id:, sequence:, advisory_types:, feedback:, applied:, **)
+                return { success: false, reason: :invalid_claim } unless valid_claim?(receipt_id: receipt_id, sequence: sequence,
+                                                                                      feedback: feedback, applied: applied)
+
+                types = Array(advisory_types).map(&:to_s).uniq.sort
+                digest = claim_digest(applied: applied, types: types, feedback: feedback)
+                @mutex.synchronize do
+                  return { success: false, reason: :erased } unless @receipts
+
+                  prior = @claims.find { |row| row[:id] == receipt_id }
+                  if prior
+                    return { success: false, reason: :receipt_conflict } unless prior[:sequence] == sequence && prior[:digest] == digest
+
+                    return { success: true, replayed: true, reaction_score: prior[:score], receipt_id: receipt_id }
+                  end
+                  # The host journal orders claims within an agent and owner.
+                  # An evicted result is never permission to credit it again.
+                  return { success: false, reason: :stale_claim } if @claims.any? && @claims.last[:sequence] >= sequence
+
+                  score = score_claim(applied: applied, types: types, feedback: feedback)
+                  return { success: false, reason: :unmatched_claim } unless score
+
+                  @claims << { id: receipt_id.dup.freeze, sequence: sequence, digest: digest, score: score }.freeze
+                  @claims.shift if @claims.size > Legion::Extensions::Agentic::Social::ADVISORY_CAPACITY
+                  @dirty = true
+                  { success: true, replayed: false, reaction_score: score, receipt_id: receipt_id }
+                end
+              end
+
               def calibration_weights(**)
                 @mutex.synchronize { @weights.dup }
               end
@@ -139,8 +170,13 @@ module Legion
                   return [] unless @receipts
 
                   limit = Legion::Extensions::Agentic::Social::CALIBRATION_HISTORY_CAPACITY
+                  snapshot = { weights: @weights, baselines: @partner_baselines, updated_at: Time.now.utc.iso8601 }
+                  if @claims.any?
+                    snapshot[:claims] = @claims
+                    snapshot[:history] = @history
+                  end
                   entries = [entry(tags: Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::WEIGHTS_TAGS + ['partner'],
-                                   data: { weights: @weights, baselines: @partner_baselines, updated_at: Time.now.utc.iso8601 })]
+                                   data: snapshot)]
                   @history.each do |type, events|
                     entries << entry(tags: Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::HISTORY_TAG_PREFIX + [type],
                                      data: { advisory_type: type, events: events.last(limit), current_weight: @weights[type] })
@@ -176,18 +212,97 @@ module Legion
                   return false unless @receipts && valid_snapshot?(snapshot)
                   return false unless history.nil? || valid_history?(history: history)
 
+                  claims = restored_claims(snapshot: snapshot)
+                  return false unless claims
+
+                  if claims.any?
+                    history = snapshot_history(snapshot: snapshot)
+                    return false unless valid_history?(history: history)
+                  end
+
+                  @claims = claims
                   @weights.merge!(snapshot[:weights].transform_keys(&:to_s))
                   @partner_baselines.merge!(snapshot[:baselines].transform_keys(&:to_s)) if snapshot[:baselines]
-                  if history
-                    @history = history.transform_values do |events|
-                      events.map { |event| event.merge('timestamp' => event.fetch('timestamp').dup.freeze).freeze }
-                    end
-                  end
+                  @history = restored_history(history: history) if history
                   true
                 end
               end
 
               private
+
+              def restored_claims(snapshot:)
+                claims = snapshot.fetch(:claims, [])
+                return unless valid_claims?(claims: claims)
+                return if @claims.any? && (claims.empty? || claims.last[:sequence] < @claims.last[:sequence])
+
+                claims.map do |row|
+                  row.transform_values { |item| item.is_a?(String) ? item.dup.freeze : item }.freeze
+                end
+              end
+
+              def restored_history(history:)
+                history.transform_values do |events|
+                  events.map { |event| event.merge('timestamp' => event.fetch('timestamp').dup.freeze).freeze }
+                end
+              end
+
+              def valid_claim?(receipt_id:, sequence:, feedback:, applied:)
+                return false unless @scope && @agent_id && applied.is_a?(Hash) && applied[:identity] == @identity
+                return false unless applied[:status] == 'claimed' && applied[:feedback_id].is_a?(String) && !applied[:feedback_id].strip.empty?
+                return false unless %w[positive negative correction].include?(feedback.to_s)
+
+                digest?(value: receipt_id) && sequence.is_a?(Integer) && sequence.positive?
+              end
+
+              def claim_digest(applied:, types:, feedback:)
+                fields = Legion::Extensions::Agentic::Social::Calibration::Helpers::Receipts::RECEIPT_FIELDS
+                values = applied.values_at(*fields, :feedback_id, :context_key, :dialogue_scope)
+                Digest::SHA256.hexdigest(Legion::JSON.dump([@scope, values, types, feedback.to_s])).freeze
+              end
+
+              def score_claim(applied:, types:, feedback:)
+                accepted = @receipts.record(advisory_id: applied[:advisory_id], advisory_types: types, applied: applied)
+                return unless accepted
+
+                observation = applied.slice(:advisory_id, :feedback_id, :conversation_id, :exchange_id, :response_id)
+                                     .merge(identity: @identity, agent_id: @agent_id)
+                receipt = @receipts.match(observation: observation)
+                return unless receipt
+
+                policy = Legion::Extensions::Agentic::Social.settings[:calibration]
+                Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.calibration!(policy: policy)
+                score = reaction_score(feedback: feedback.to_sym, observation: observation, policy: policy)
+                receipt[:types].each do |type|
+                  apply_delta(type: type, reaction_score: score, confidence: policy[:delivered_confidence], policy: policy)
+                end
+                @receipts.consume!(receipt: receipt, feedback_id: applied[:feedback_id])
+                score
+              end
+
+              def digest?(value:)
+                value.is_a?(String) && value.ascii_only? && value.match?(/\A[0-9a-f]{64}\z/)
+              end
+
+              def valid_claims?(claims:)
+                return false unless claims.is_a?(Array) && claims.size <= Legion::Extensions::Agentic::Social::ADVISORY_CAPACITY
+
+                previous = 0
+                claims.all? do |row|
+                  next false unless row.is_a?(Hash) && (row.keys - %i[digest id score sequence]).empty?
+                  next false unless digest?(value: row[:id]) && digest?(value: row[:digest])
+                  next false unless row[:sequence].is_a?(Integer) && row[:sequence] > previous
+
+                  previous = row[:sequence]
+                  row[:score].is_a?(Numeric) && row[:score].real? && row[:score].finite? && row[:score].between?(0, 1)
+                end && claims.uniq { |row| row[:id] }.size == claims.size
+              end
+
+              def snapshot_history(snapshot:)
+                history = snapshot[:history]
+                return unless history.is_a?(Hash) && history.values.all? { |events| events.is_a?(Array) && events.all?(Hash) }
+
+                history.transform_keys(&:to_s).transform_values { |events| events.map { |event| event.transform_keys(&:to_s) } }
+              end
 
               def reaction_score(feedback:, observation:, policy:, **)
                 strength = policy[:feedback_strength]

@@ -8,6 +8,7 @@
 - Ask whether to consult an already authorized reference for a supported open need, subject to the existing clarification controls. The answer cannot grant access.
 
 ### Fixed
+- Preserve the score for a claimed delivery when a human reply is retried after interruption. A bounded replay marker, weights and history travel in the same private snapshot. A conflicting or stale claim cannot change weights.
 - Separate human choices, verified task checks and contact counts. A conversation alone cannot raise reliability or create a reciprocal exchange or a presumed intention. Retire the role-based `partner_signal` and `peer_signal` settings.
 
 ## [0.2.3] - 2026-12-22
