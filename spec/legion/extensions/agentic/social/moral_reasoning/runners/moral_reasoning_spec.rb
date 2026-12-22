@@ -40,7 +40,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Runners::Mor
       end
 
       before do
-        allow(enhancer).to receive(:available?).and_return(true)
+        allow(Legion::LLM).to receive(:started?).and_return(true)
         allow(enhancer).to receive(:evaluate_action).and_return(llm_result)
       end
 
@@ -71,7 +71,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Runners::Mor
 
     context 'when LLM is unavailable' do
       before do
-        allow(enhancer).to receive(:available?).and_return(false)
+        allow(Legion::LLM).to receive(:started?).and_return(false)
       end
 
       it 'returns source: :mechanical' do
@@ -93,7 +93,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Runners::Mor
 
     context 'when LLM returns nil' do
       before do
-        allow(enhancer).to receive(:available?).and_return(true)
+        allow(Legion::LLM).to receive(:started?).and_return(true)
         allow(enhancer).to receive(:evaluate_action).and_return(nil)
       end
 
@@ -134,7 +134,40 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Runners::Mor
       expect(result[:dilemma][:resolved]).to be true
     end
 
+    it 'keeps the caller choice even when an inference recommends a different option' do
+      allow(Legion::LLM).to receive(:started?).and_return(true)
+      response = Legion::LLM::Inference::Response.build(
+        request_id: 'request', conversation_id: 'thread',
+        message: { role: :assistant, content: "CHOSEN: opt_b\nCONFIDENCE: 0.8\nREASONING: Model suggestion." }
+      )
+      expect(Legion::LLM).to receive(:chat).once.and_return(response)
+      result = client.resolve_moral_dilemma(dilemma_id: dilemma_id, option_id: 'opt_a', reasoning: 'manual', framework: :care)
+      expect(result).to include(success: true, source: :llm, llm_chosen: 'opt_b', llm_confidence: 0.8)
+      expect(result[:dilemma]).to include(chosen_option: 'opt_a', resolved: true, reasoning: 'manual')
+    end
+
+    it 'declines an advisory for an option outside the original dilemma' do
+      allow(Legion::LLM).to receive(:started?).and_return(true)
+      response = Legion::LLM::Inference::Response.build(
+        request_id: 'request', conversation_id: 'thread',
+        message: { role: :assistant, content: "CHOSEN: invented\nCONFIDENCE: 0.8\nREASONING: Invalid suggestion." }
+      )
+      expect(Legion::LLM).to receive(:chat).once.and_return(response)
+      result = client.resolve_moral_dilemma(dilemma_id: dilemma_id, option_id: 'opt_a', reasoning: 'manual', framework: :care)
+      expect(result).not_to have_key(:llm_chosen)
+      expect(result[:dilemma]).to include(chosen_option: 'opt_a', resolved: true, reasoning: 'manual')
+    end
+
+    it 'does not send an invalid choice to inference' do
+      allow(Legion::LLM).to receive(:started?).and_return(true)
+      expect(Legion::LLM).not_to receive(:chat)
+      result = client.resolve_moral_dilemma(dilemma_id: dilemma_id, option_id: 'not-an-option', reasoning: 'manual', framework: :care)
+      expect(result).to eq(success: false, reason: :invalid_option)
+    end
+
     it 'returns failure for unknown dilemma' do
+      allow(Legion::LLM).to receive(:started?).and_return(true)
+      expect(Legion::LLM).not_to receive(:chat)
       result = client.resolve_moral_dilemma(
         dilemma_id: 'bad_id',
         option_id:  'opt_a',
@@ -154,7 +187,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Runners::Mor
       end
 
       before do
-        allow(enhancer).to receive(:available?).and_return(true)
+        allow(Legion::LLM).to receive(:started?).and_return(true)
         allow(enhancer).to receive(:resolve_dilemma).and_return(llm_result)
       end
 
@@ -192,7 +225,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Runners::Mor
 
     context 'when LLM is unavailable' do
       before do
-        allow(enhancer).to receive(:available?).and_return(false)
+        allow(Legion::LLM).to receive(:started?).and_return(false)
       end
 
       it 'resolves mechanically without source key from LLM' do
@@ -218,6 +251,30 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Runners::Mor
       expect(result[:success]).to be true
       expect(result[:rankings]).to be_an(Array)
     end
+  end
+
+  it 'rejects a malformed moral reasoning section before reading its defaults' do
+    Legion::Settings.with_overlay(extensions: { agentic: { social: { moral_reasoning: false } } }) do
+      expect { client.add_moral_principle(name: 'Care', description: 'Consider others', foundation: :care) }
+        .to raise_error(ArgumentError, 'moral_reasoning must be a hash')
+      expect { client.pose_moral_dilemma(description: 'fixture', options: options) }
+        .to raise_error(ArgumentError, 'moral_reasoning must be a hash')
+    end
+  end
+
+  it 'reads principle weight and dilemma severity from Social at each call' do
+    principle = { name: 'Care', description: 'Consider others', foundation: :care }
+    first = client.add_moral_principle(**principle)
+    expect(first[:principle][:weight]).to eq(0.5)
+    settings = { default_weight: 0.7, default_severity: 0.0 }
+    Legion::Settings.with_overlay(extensions: { agentic: { social: { moral_reasoning: settings } } }) do
+      expect(client.add_moral_principle(**principle)[:principle][:weight]).to eq(0.7)
+      expect(client.add_moral_principle(**principle, weight: 0.2)[:principle][:weight]).to eq(0.2)
+      expect(client.pose_moral_dilemma(description: 'fixture', options: options)[:dilemma][:severity]).to eq(0.0)
+      expect(client.pose_moral_dilemma(description: 'fixture', options: options, severity: 0.8)[:dilemma][:severity]).to eq(0.8)
+    end
+    expect(client.add_moral_principle(**principle)[:principle][:weight]).to eq(0.5)
+    expect(first[:principle][:weight]).to eq(0.5)
   end
 
   describe '#add_moral_principle' do

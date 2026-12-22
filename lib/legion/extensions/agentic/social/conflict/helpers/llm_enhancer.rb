@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'timeout'
-require 'legion/logging'
+require 'legion/llm'
 
 module Legion
   module Extensions
@@ -17,51 +17,44 @@ module Legion
                 Do not take sides. Identify the underlying needs behind each position.
               PROMPT
 
-              extend Legion::Logging::Helper
+              extend Legion::LLM::Helper
 
               module_function
 
-              # Standalone clients can run without the optional inference host.
-              def available?(**)
-                return false unless defined?(Legion::LLM)
-
-                Legion::LLM.started?
-              rescue IOError, SystemCallError, Timeout::Error => e
-                handle_exception(e, level: :warn, operation: :llm_available)
-                false
-              end
-
               def suggest_resolution(description:, severity:, exchanges:, **)
+                return unless llm_connected?
+
                 prompt = build_suggest_resolution_prompt(description: description, severity: severity, exchanges: exchanges)
-                parse_suggest_resolution_response(llm_text(prompt: prompt, operation: :suggest_resolution))
+                response = llm_chat(
+                  message: prompt, system: SYSTEM_PROMPT,
+                  caller: { extension: 'lex-agentic-social', mode: :conflict },
+                  debate: false, tools: [], tool_choice: { mode: :none }
+                )
+                parse_suggest_resolution_response(text: response.message[:content])
+              rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
+                handle_exception(e, level: :warn, operation: :suggest_resolution)
+                nil
               end
 
               def analyze_stale_conflict(description:, severity:, age_hours:, exchange_count:, **)
+                return unless llm_connected?
+
                 prompt = build_analyze_stale_conflict_prompt(
                   description:    description,
                   severity:       severity,
                   age_hours:      age_hours,
                   exchange_count: exchange_count
                 )
-                parse_analyze_stale_conflict_response(llm_text(prompt: prompt, operation: :analyze_stale_conflict))
-              end
-
-              def llm_text(prompt:, operation:)
-                return unless defined?(Legion::LLM)
-
-                response = Legion::LLM.chat(
-                  message: [
-                    { role: 'system', content: SYSTEM_PROMPT },
-                    { role: 'user', content: prompt }
-                  ],
-                  caller:  { extension: 'lex-agentic-social', mode: :conflict }
+                response = llm_chat(
+                  message: prompt, system: SYSTEM_PROMPT,
+                  caller: { extension: 'lex-agentic-social', mode: :conflict },
+                  debate: false, tools: [], tool_choice: { mode: :none }
                 )
-                response&.message&.dig(:content)
+                parse_analyze_stale_conflict_response(text: response.message[:content])
               rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
-                handle_exception(e, level: :warn, operation: operation)
+                handle_exception(e, level: :warn, operation: :analyze_stale_conflict)
                 nil
               end
-              private_class_method :llm_text
 
               def build_suggest_resolution_prompt(description:, severity:, exchanges:)
                 exchange_lines = exchanges.map { |e| "[#{e[:speaker]}]: #{e[:message]}" }.join("\n")
@@ -83,7 +76,7 @@ module Legion
               end
               private_class_method :build_suggest_resolution_prompt
 
-              def parse_suggest_resolution_response(text)
+              def parse_suggest_resolution_response(text:, **)
                 return unless text.is_a?(String)
 
                 outcome_match = text.match(/OUTCOME:\s*(resolved|deferred|escalated)/i)
@@ -114,7 +107,7 @@ module Legion
               end
               private_class_method :build_analyze_stale_conflict_prompt
 
-              def parse_analyze_stale_conflict_response(text)
+              def parse_analyze_stale_conflict_response(text:, **)
                 return unless text.is_a?(String)
 
                 rec_match      = text.match(/RECOMMENDATION:\s*(escalate|retry|close)/i)

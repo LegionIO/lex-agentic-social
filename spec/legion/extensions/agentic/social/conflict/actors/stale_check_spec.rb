@@ -1,16 +1,6 @@
 # frozen_string_literal: true
 
-module Legion
-  module Extensions
-    module Actors
-      class Every; end # rubocop:disable Lint/EmptyClass
-    end
-  end
-end
-
-$LOADED_FEATURES << 'legion/extensions/actors/every'
-
-require_relative '../../../../../../../lib/legion/extensions/agentic/social/conflict/actors/stale_check'
+require 'legion/extensions/agentic/social/conflict/actors/stale_check'
 
 RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Actor::StaleCheck do
   subject(:actor) { described_class.new }
@@ -25,6 +15,14 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Actor::StaleCheck 
 
   describe '#time' do
     it { expect(actor.time).to eq 3600 }
+
+    it 'reads the live scheduling interval independently of the stale timeout' do
+      Legion::Settings.with_overlay(extensions: { agentic: { social: { conflict: { stale_check_interval_seconds: 30 } } } }) do
+        expect(actor.time).to eq(30)
+        expect(Legion::Extensions::Agentic::Social.settings[:conflict][:stale_timeout_seconds]).to eq(86_400)
+      end
+      expect(actor.time).to eq(3600)
+    end
   end
 
   describe '#run_now?' do

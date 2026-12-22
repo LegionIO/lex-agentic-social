@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.2.3] - 2026-12-18
+## [0.2.3] - 2026-12-22
 
 ### Fixed
 - Preserve each council proposal’s quorum and deadline when settings change. Reject late votes before the scheduled sweep and keep same-category proposals separate in Apollo.
@@ -9,15 +9,19 @@
 - Load Social defaults in standalone and hosted use. Apply profile overrides and reloads consistently across nested runners and clients.
 - Persist consent through the Social local model. Check installed extensions against the registered extension names and report scanner failures through the framework.
 - Make scheduled governance scans callable through the normal runner. Standalone governance checks and Mirror simulations now have logging without a running host.
-- Read conflict and moral reasoning responses from the host’s inference envelope. Submit each prompt once and report provider errors through the native exception helper.
+- Submit conflict resolution, stale conflict analysis, action evaluation and dilemma resolution once through the native chat helper. Read the completed response directly, preserve caller decisions and keep tools and debate disabled.
+- Load both clients independently of the host. Report connection and provider failures through the native exception handler and let programming errors propagate.
+- Keep a delivered, agent-bound calibration receipt available for explicit feedback after a neutral turn with timing information.
 - Run scheduled resonance decay on the Resonance runner. Hosted Mirror runners share observations and simulations so the timer decays their state. Each standalone client retains its own engine.
 
 ### Dependencies
 - Require `legion-data` 1.11.12 or later for connection-scoped SQLite models and the shared extension registry. Declare the matching Sequel dependency directly for the local model.
+- Require `legion-llm` 0.16.62 or later for the native keyword chat helper and connection check.
 - Require `legion-logging` 1.5.0 or later for native exception reporting in standalone and hosted use.
 - Require `legion-settings` 1.4.5 or later for nested extension settings and partial defaults.
 
 ### Added
+- Configure conflict age and scan intervals independently. Use current Social settings for new moral weights, sensitivities, dilemma severity, learning rates, history limits and advancement thresholds.
 - Configure attachment signals, Mirror simulations and decay, Theory of Mind retention, social graph scoring, council policy and timer intervals in `extensions.agentic.social`. Retention stays within the original ceilings and council requirements cannot fall below three members and a 0.66 quorum.
 - Restore validated calibration weights, baselines and history together under the owning store’s lock.
 - Configure clarification timing and evidence, calibration and receipt limits, consent recommendations, trust, bond health and prediction scoring under `extensions.agentic.social`. Preserve existing defaults, fixed replay protection, pending approval deadlines and private snapshot formats.

@@ -2,6 +2,7 @@
 
 require 'legion/settings'
 require 'legion/settings/helper'
+require 'legion/extensions/agentic/social/moral_reasoning/helpers/constants'
 
 module Legion
   module Extensions
@@ -37,12 +38,12 @@ module Legion
 
         def self.default_settings(**)
           {
-            initiative:     {
+            initiative:      {
               min_relevance: 0.8, min_confidence: 0.35, settled_confidence: 0.85, min_evidence: 1,
               confirm_conflicts: true, confirm_single_inference: true,
               cooldown_days: { unrelated: 1, asked: 7, dismissed: 30, corrected: 30 }
             },
-            calibration:    {
+            calibration:     {
               max_feedback_bytes: FEEDBACK_BYTE_CAPACITY, ignored_phrases: [],
               feedback_strength: 0.35, delivered_confidence: 1.0, learning_rate: 0.1,
               suppression_threshold: 0.4, history_limit: CALIBRATION_HISTORY_CAPACITY, max_advisories: ADVISORY_CAPACITY,
@@ -51,27 +52,29 @@ module Legion
               length_ratio: 0.5, min_confidence: 0.2,
               legacy_weights: { response_latency: 0.20, message_length: 0.15, direct_address: 0.15, continuation: 0.15 }
             },
-            consent:        {
+            conflict:        { stale_timeout_seconds: 86_400, stale_check_interval_seconds: 3600 },
+            moral_reasoning: moral_reasoning_defaults,
+            consent:         {
               evaluation_interval_seconds: 3600, min_actions: 10, promotion_threshold: 0.8, demotion_threshold: 0.5,
               cooldown_seconds: 86_400, approval_timeout_seconds: APPROVAL_TIMEOUT_CEILING, history_limit: CONSENT_HISTORY_CAPACITY
             },
-            trust:          {
+            trust:           {
               initial_trust: 0.3, consider_threshold: 0.3, delegate_threshold: 0.7,
               decay_interval_seconds: 300, decay_rate: 0.005, reinforcement: 0.05, penalty: 0.15
             },
-            attachment:     attachment_defaults,
-            mirror:         {
+            attachment:      attachment_defaults,
+            mirror:          {
               max_events: MIRROR_EVENT_CAPACITY, max_simulations: MIRROR_SIMULATION_CAPACITY, history_limit: 20,
               default_resonance: 0.5, simulation_confidence: 0.5, resonance_boost: 0.1, resonance_decay: 0.03,
               decay_interval_seconds: 120, label_upper_bounds: { minimal: 0.2, low: 0.4, moderate: 0.6, high: 0.8 }
             },
-            theory_of_mind: theory_of_mind_defaults,
-            governance:     {
+            theory_of_mind:  theory_of_mind_defaults,
+            governance:      {
               min_council_size: COUNCIL_SIZE_FLOOR, quorum_fraction: QUORUM_FLOOR,
               vote_timeout_seconds: VOTING_WINDOW_CEILING, vote_sweep_interval_seconds: 300,
               scan_interval_seconds: 86_400, proposal_load_limit: PROPOSAL_LOAD_CAPACITY
             },
-            social_graph:   {
+            social_graph:    {
               max_groups: GROUP_CAPACITY, reciprocity_window: RECIPROCITY_CAPACITY,
               initial_reputation: 0.5, initial_cohesion: 0.5, reputation_alpha: 0.1, violation_penalty: 0.1,
               partner_signal: 0.8, peer_signal: 0.5, mesh_peer_weight: 0.1,
@@ -79,6 +82,17 @@ module Legion
               standing_thresholds: { exemplary: 0.8, respected: 0.6, neutral: 0.4, marginal: 0.2 },
               cohesion_thresholds: { tight: 0.7, moderate: 0.5, loose: 0.3 }
             }
+          }
+        end
+
+        def self.moral_reasoning_defaults
+          {
+            default_weight: 0.5, default_sensitivity: 0.5, default_severity: 0.5,
+            reinforcement_rate: 0.1, decay_rate: 0.01, unchosen_impact: 0.5,
+            max_dilemmas: Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Constants::MAX_DILEMMAS,
+            max_principles: Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Constants::MAX_PRINCIPLES,
+            history_limit: Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Constants::MAX_HISTORY,
+            min_development_resolutions: 3, min_advancement_resolutions: 5, advancement_severity: 0.4
           }
         end
 
@@ -116,7 +130,7 @@ module Legion
           }
         end
 
-        private_class_method :attachment_defaults, :theory_of_mind_defaults
+        private_class_method :moral_reasoning_defaults, :attachment_defaults, :theory_of_mind_defaults
       end
     end
   end

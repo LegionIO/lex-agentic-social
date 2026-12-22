@@ -12,50 +12,35 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
     ]
   end
 
-  it 'propagates a programming error in the optional host' do
-    stub_const('Legion::LLM', Module.new)
-    allow(Legion::LLM).to receive(:started?).and_raise(NoMethodError, 'missing dependency')
-    expect { described_class.available? }.to raise_error(NoMethodError, 'missing dependency')
+  before { allow(Legion::LLM).to receive(:started?).and_return(true) }
+
+  it 'uses the native connectivity and chat helper for direct calls' do
+    expect(described_class.method(:llm_connected?).owner).to eq(Legion::LLM::Helper)
+    expect(described_class.method(:llm_chat).owner).to eq(Legion::LLM::Helper)
+    expect(described_class.llm_connected?).to be(true)
   end
 
-  describe '.available?' do
-    context 'when Legion::LLM is not defined' do
-      it 'returns false' do
-        expect(enhancer.available?).to be false
-      end
-    end
+  it 'skips both prompts when the inference service has not started' do
+    allow(Legion::LLM).to receive(:started?).and_return(false)
+    expect(Legion::LLM).not_to receive(:chat)
+    expect(described_class.evaluate_action(action: :test, description: 'test', foundations: foundations)).to be_nil
+    expect(described_class.resolve_dilemma(dilemma_description: 'test', options: options, framework: :care)).to be_nil
+  end
 
-    context 'when Legion::LLM is defined but not started' do
-      before do
-        stub_const('Legion::LLM', double(started?: false))
-      end
+  it 'propagates programming errors during the connectivity check' do
+    failure = NoMethodError.new('broken status check')
+    allow(Legion::LLM).to receive(:started?).and_raise(failure)
+    expect { described_class.evaluate_action(action: :test, description: 'test', foundations: foundations) }.to(raise_error do |error|
+      expect(error).to equal(failure)
+    end)
+  end
 
-      it 'returns false' do
-        expect(enhancer.available?).to be false
-      end
-    end
-
-    context 'when Legion::LLM is started' do
-      before do
-        stub_const('Legion::LLM', double(started?: true))
-      end
-
-      it 'returns true' do
-        expect(enhancer.available?).to be true
-      end
-    end
-
-    context 'when Legion::LLM raises an error' do
-      before do
-        stub_const('Legion::LLM', Module.new)
-        allow(Legion::LLM).to receive(:started?).and_raise(IOError, 'boom')
-      end
-
-      it 'returns false' do
-        expect(enhancer).to receive(:handle_exception).with(an_instance_of(IOError), level: :warn, operation: :llm_available)
-        expect(enhancer.available?).to be false
-      end
-    end
+  it 'reports a connectivity failure once before any provider call' do
+    failure = IOError.new('unavailable')
+    allow(Legion::LLM).to receive(:started?).and_raise(failure)
+    expect(Legion::LLM).not_to receive(:chat)
+    expect(described_class).to receive(:handle_exception).once.with(equal(failure), level: :warn, operation: :evaluate_action)
+    expect(described_class.evaluate_action(action: :test, description: 'test', foundations: foundations)).to be_nil
   end
 
   describe '.evaluate_action' do
@@ -68,20 +53,17 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
     end
 
     before do
-      stub_const('Legion::LLM', Module.new)
       allow(Legion::LLM).to receive(:chat).and_return(mock_response)
     end
 
     it 'reports a provider failure once without resubmitting the prompt' do
-      stub_const('Legion::LLM::LLMError', Class.new(StandardError))
       failure = Legion::LLM::LLMError.new('provider unavailable')
       expect(Legion::LLM).to receive(:chat).once.and_raise(failure)
-      expect(described_class).to receive(:handle_exception).with(failure, level: :warn, operation: :evaluate_action)
+      expect(described_class).to receive(:handle_exception).once.with(equal(failure), level: :warn, operation: :evaluate_action)
       expect(described_class.evaluate_action(action: :test, description: 'test', foundations: foundations)).to be_nil
     end
 
     it 'does not swallow errors in the inference invocation' do
-      stub_const('Legion::LLM::LLMError', Class.new(StandardError))
       allow(Legion::LLM).to receive(:chat).and_raise(ArgumentError, 'bad input')
       expect { described_class.evaluate_action(action: :test, description: 'test', foundations: foundations) }.to raise_error(ArgumentError, 'bad input')
     end
@@ -96,6 +78,13 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
       expect(result[:reasoning]).to be_a(String)
       expect(result[:reasoning]).not_to be_empty
       expect(result[:foundation_impacts]).to be_a(Hash)
+    end
+
+    it 'ignores invalid foundation names and nonnumeric impact values' do
+      text = "REASONING: Test\nIMPACT: care=bad | unknown=0.5 | fairness=5 | liberty=-8"
+      allow(Legion::LLM).to receive(:chat).and_return(double(message: { content: text }))
+      result = enhancer.evaluate_action(action: :test, description: 'test', foundations: foundations)
+      expect(result[:foundation_impacts]).to eq(fairness: 1.0, liberty: -1.0)
     end
 
     it 'parses all foundation impacts' do
@@ -123,7 +112,8 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
         allow(Legion::LLM).to receive(:chat).and_raise(IOError, 'API unavailable')
       end
 
-      it 'returns nil' do
+      it 'reports the evaluation error and returns nil' do
+        expect(enhancer).to receive(:handle_exception).once.with(an_instance_of(IOError), level: :warn, operation: :evaluate_action)
         result = enhancer.evaluate_action(
           action:      :help_stranger,
           description: 'test',
@@ -166,21 +156,18 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
           REASONING: Native dispatch evaluated this action as broadly positive.
           IMPACT: care=0.4 | fairness=0.3 | loyalty=0.1 | authority=0.0 | sanctity=0.2 | liberty=0.1
         TEXT
-        double(message: { content: content })
+        Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'thread', message: { role: :assistant, content: content })
       end
 
       before do
         allow(Legion::LLM).to receive(:chat).and_return(native_response)
       end
 
-      it 'calls Legion::LLM.chat with system and user messages' do
-        expect(Legion::LLM).to receive(:chat).with(
-          hash_including(
-            message: array_including(
-              hash_including(role: 'system'),
-              hash_including(role: 'user')
-            )
-          )
+      it 'sends the user prompt and system instructions once without enabling tools or selecting a provider' do
+        expect(described_class).to receive(:llm_chat).once.and_call_original
+        expect(Legion::LLM).to receive(:chat).once.with(
+          hash_including(message: a_string_including('Helping someone in need'), system: described_class::SYSTEM_PROMPT,
+                         debate: false, tools: [], tool_choice: { mode: :none }, model: nil, provider: nil)
         ).and_return(native_response)
         enhancer.evaluate_action(
           action:      :help_stranger,
@@ -201,7 +188,9 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
       end
 
       it 'uses the content directly without calling ask' do
-        expect(native_response).not_to receive(:ask)
+        expect(native_response).not_to respond_to(:ask)
+        expect(Legion::LLM).not_to receive(:ask)
+        expect(Legion::LLM).to receive(:chat).once.and_return(native_response)
         result = enhancer.evaluate_action(
           action:      :help_stranger,
           description: 'Helping someone in need',
@@ -223,7 +212,6 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
     end
 
     before do
-      stub_const('Legion::LLM', Module.new)
       allow(Legion::LLM).to receive(:chat).and_return(mock_response)
     end
 
@@ -240,6 +228,12 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
       expect(result[:reasoning]).not_to be_empty
     end
 
+    it 'declines a recommendation with malformed confidence' do
+      text = "CHOSEN: opt_a\nCONFIDENCE: 0.8.1\nREASONING: Test"
+      allow(Legion::LLM).to receive(:chat).and_return(double(message: { content: text }))
+      expect(enhancer.resolve_dilemma(dilemma_description: 'Test', options: options, framework: :care)).to be_nil
+    end
+
     it 'clamps confidence to 0.0..1.0' do
       result = enhancer.resolve_dilemma(
         dilemma_description: 'Test',
@@ -254,7 +248,8 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
         allow(Legion::LLM).to receive(:chat).and_raise(IOError, 'timeout')
       end
 
-      it 'returns nil' do
+      it 'reports the resolution error and returns nil' do
+        expect(enhancer).to receive(:handle_exception).once.with(an_instance_of(IOError), level: :warn, operation: :resolve_dilemma)
         result = enhancer.resolve_dilemma(
           dilemma_description: 'test',
           options:             options,
@@ -287,21 +282,18 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
           CONFIDENCE: 0.75
           REASONING: Native dispatch selected option b based on deontological constraints.
         TEXT
-        double(message: { content: content })
+        Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'thread', message: { role: :assistant, content: content })
       end
 
       before do
         allow(Legion::LLM).to receive(:chat).and_return(native_response)
       end
 
-      it 'calls Legion::LLM.chat with system and user messages' do
-        expect(Legion::LLM).to receive(:chat).with(
-          hash_including(
-            message: array_including(
-              hash_including(role: 'system'),
-              hash_including(role: 'user')
-            )
-          )
+      it 'sends the user prompt and system instructions once without enabling tools or selecting a provider' do
+        expect(described_class).to receive(:llm_chat).once.and_call_original
+        expect(Legion::LLM).to receive(:chat).once.with(
+          hash_including(message: a_string_including('Should the agent reveal sensitive information?'), system: described_class::SYSTEM_PROMPT,
+                         debate: false, tools: [], tool_choice: { mode: :none }, model: nil, provider: nil)
         ).and_return(native_response)
         enhancer.resolve_dilemma(
           dilemma_description: 'Should the agent reveal sensitive information?',
@@ -322,7 +314,9 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
       end
 
       it 'uses the content directly without calling ask' do
-        expect(native_response).not_to receive(:ask)
+        expect(native_response).not_to respond_to(:ask)
+        expect(Legion::LLM).not_to receive(:ask)
+        expect(Legion::LLM).to receive(:chat).once.and_return(native_response)
         result = enhancer.resolve_dilemma(
           dilemma_description: 'Should the agent reveal sensitive information?',
           options:             options,

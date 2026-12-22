@@ -45,6 +45,28 @@ module Legion
               nil
             end
 
+            def self.conflict!(policy:, **)
+              raise ArgumentError, 'conflict must be a hash' unless policy.is_a?(Hash)
+
+              count!(values: policy, key: :stale_timeout_seconds)
+              count!(values: policy, key: :stale_check_interval_seconds)
+            end
+
+            def self.moral_reasoning!(policy:, **)
+              raise ArgumentError, 'moral_reasoning must be a hash' unless policy.is_a?(Hash)
+
+              fractions!(values: policy, keys: %i[default_weight default_sensitivity default_severity reinforcement_rate decay_rate
+                                                  unchosen_impact advancement_severity])
+              bounds = Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Constants
+              raise ArgumentError, 'default_weight below weight floor' if policy[:default_weight] < bounds::WEIGHT_FLOOR
+
+              count!(values: policy, key: :max_dilemmas, maximum: bounds::MAX_DILEMMAS)
+              count!(values: policy, key: :max_principles, maximum: bounds::MAX_PRINCIPLES)
+              count!(values: policy, key: :history_limit, maximum: bounds::MAX_HISTORY)
+              count!(values: policy, key: :min_development_resolutions)
+              count!(values: policy, key: :min_advancement_resolutions, minimum: policy[:min_development_resolutions])
+            end
+
             def self.consent!(policy:, **)
               raise ArgumentError, 'consent must be a hash' unless policy.is_a?(Hash)
 

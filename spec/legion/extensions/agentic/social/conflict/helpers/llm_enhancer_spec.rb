@@ -1,50 +1,35 @@
 # frozen_string_literal: true
 
 RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Helpers::LlmEnhancer do
-  it 'propagates a programming error in the optional host' do
-    stub_const('Legion::LLM', Module.new)
-    allow(Legion::LLM).to receive(:started?).and_raise(NoMethodError, 'missing dependency')
-    expect { described_class.available? }.to raise_error(NoMethodError, 'missing dependency')
+  before { allow(Legion::LLM).to receive(:started?).and_return(true) }
+
+  it 'uses the native connectivity and chat helper for direct calls' do
+    expect(described_class.method(:llm_connected?).owner).to eq(Legion::LLM::Helper)
+    expect(described_class.method(:llm_chat).owner).to eq(Legion::LLM::Helper)
+    expect(described_class.llm_connected?).to be(true)
   end
 
-  describe '.available?' do
-    context 'when Legion::LLM is not defined' do
-      it 'returns a falsy value' do
-        # Legion::LLM is not defined in the test environment
-        expect(described_class.available?).to be_falsy
-      end
-    end
+  it 'skips both prompts when the inference service has not started' do
+    allow(Legion::LLM).to receive(:started?).and_return(false)
+    expect(Legion::LLM).not_to receive(:chat)
+    expect(described_class.suggest_resolution(description: 'test', severity: :high, exchanges: [])).to be_nil
+    expect(described_class.analyze_stale_conflict(description: 'test', severity: :low, age_hours: 28, exchange_count: 1)).to be_nil
+  end
 
-    context 'when Legion::LLM is defined but not started' do
-      before do
-        stub_const('Legion::LLM', double(started?: false))
-      end
+  it 'propagates programming errors during the connectivity check' do
+    failure = NoMethodError.new('broken status check')
+    allow(Legion::LLM).to receive(:started?).and_raise(failure)
+    expect { described_class.suggest_resolution(description: 'test', severity: :high, exchanges: []) }.to(raise_error do |error|
+      expect(error).to equal(failure)
+    end)
+  end
 
-      it 'returns false' do
-        expect(described_class.available?).to be false
-      end
-    end
-
-    context 'when Legion::LLM is started' do
-      before do
-        stub_const('Legion::LLM', double(started?: true))
-      end
-
-      it 'returns true' do
-        expect(described_class.available?).to be true
-      end
-    end
-
-    context 'when an error is raised' do
-      before do
-        stub_const('Legion::LLM', Module.new)
-        allow(Legion::LLM).to receive(:started?).and_raise(IOError)
-      end
-
-      it 'returns false' do
-        expect(described_class.available?).to be false
-      end
-    end
+  it 'reports a connectivity failure once before any provider call' do
+    failure = IOError.new('unavailable')
+    allow(Legion::LLM).to receive(:started?).and_raise(failure)
+    expect(Legion::LLM).not_to receive(:chat)
+    expect(described_class).to receive(:handle_exception).once.with(equal(failure), level: :warn, operation: :suggest_resolution)
+    expect(described_class.suggest_resolution(description: 'test', severity: :high, exchanges: [])).to be_nil
   end
 
   describe '.suggest_resolution' do
@@ -56,20 +41,17 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Helpers::LlmEnhanc
     end
 
     before do
-      stub_const('Legion::LLM', Module.new)
       allow(Legion::LLM).to receive(:chat).and_return(fake_response)
     end
 
     it 'reports a provider failure once without resubmitting the prompt' do
-      stub_const('Legion::LLM::LLMError', Class.new(StandardError))
       failure = Legion::LLM::LLMError.new('provider unavailable')
       expect(Legion::LLM).to receive(:chat).once.and_raise(failure)
-      expect(described_class).to receive(:handle_exception).with(failure, level: :warn, operation: :suggest_resolution)
+      expect(described_class).to receive(:handle_exception).once.with(equal(failure), level: :warn, operation: :suggest_resolution)
       expect(described_class.suggest_resolution(description: 'test', severity: :high, exchanges: [])).to be_nil
     end
 
     it 'does not swallow errors in the inference invocation' do
-      stub_const('Legion::LLM::LLMError', Class.new(StandardError))
       allow(Legion::LLM).to receive(:chat).and_raise(ArgumentError, 'bad input')
       expect { described_class.suggest_resolution(description: 'test', severity: :high, exchanges: []) }.to raise_error(ArgumentError, 'bad input')
     end
@@ -132,21 +114,21 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Helpers::LlmEnhanc
 
     context 'when the inference host returns a message envelope' do
       let(:native_response) do
-        double(message: { content: "OUTCOME: resolved\nNOTES: Native dispatch resolved the conflict directly." })
+        Legion::LLM::Inference::Response.build(
+          request_id: 'request', conversation_id: 'thread', message: { role:    :assistant,
+                                                                       content: "OUTCOME: resolved\nNOTES: Native dispatch resolved the conflict directly." }
+        )
       end
 
       before do
         allow(Legion::LLM).to receive(:chat).and_return(native_response)
       end
 
-      it 'calls Legion::LLM.chat with system and user messages' do
-        expect(Legion::LLM).to receive(:chat).with(
-          hash_including(
-            message: array_including(
-              hash_including(role: 'system'),
-              hash_including(role: 'user')
-            )
-          )
+      it 'sends the user prompt and system instructions once without enabling tools or selecting a provider' do
+        expect(described_class).to receive(:llm_chat).once.and_call_original
+        expect(Legion::LLM).to receive(:chat).once.with(
+          hash_including(message: a_string_including('Agent and human disagree'), system: described_class::SYSTEM_PROMPT,
+                         debate: false, tools: [], tool_choice: { mode: :none }, model: nil, provider: nil)
         ).and_return(native_response)
         described_class.suggest_resolution(
           description: 'Agent and human disagree',
@@ -167,7 +149,9 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Helpers::LlmEnhanc
       end
 
       it 'uses the content directly without calling ask' do
-        expect(native_response).not_to receive(:ask)
+        expect(native_response).not_to respond_to(:ask)
+        expect(Legion::LLM).not_to receive(:ask)
+        expect(Legion::LLM).to receive(:chat).once.and_return(native_response)
         result = described_class.suggest_resolution(
           description: 'Agent and human disagree',
           severity:    :medium,
@@ -187,7 +171,6 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Helpers::LlmEnhanc
     end
 
     before do
-      stub_const('Legion::LLM', Module.new)
       allow(Legion::LLM).to receive(:chat).and_return(fake_response)
     end
 
@@ -249,21 +232,21 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Helpers::LlmEnhanc
 
     context 'when the inference host returns a message envelope' do
       let(:native_response) do
-        double(message: { content: "RECOMMENDATION: escalate\nANALYSIS: Native dispatch recommends escalation." })
+        Legion::LLM::Inference::Response.build(
+          request_id: 'request', conversation_id: 'thread', message: { role:    :assistant,
+                                                                       content: "RECOMMENDATION: escalate\nANALYSIS: Native dispatch recommends escalation." }
+        )
       end
 
       before do
         allow(Legion::LLM).to receive(:chat).and_return(native_response)
       end
 
-      it 'calls Legion::LLM.chat with system and user messages' do
-        expect(Legion::LLM).to receive(:chat).with(
-          hash_including(
-            message: array_including(
-              hash_including(role: 'system'),
-              hash_including(role: 'user')
-            )
-          )
+      it 'sends the user prompt and system instructions once without enabling tools or selecting a provider' do
+        expect(described_class).to receive(:llm_chat).once.and_call_original
+        expect(Legion::LLM).to receive(:chat).once.with(
+          hash_including(message: a_string_including('Stale safety concern'), system: described_class::SYSTEM_PROMPT,
+                         debate: false, tools: [], tool_choice: { mode: :none }, model: nil, provider: nil)
         ).and_return(native_response)
         described_class.analyze_stale_conflict(
           description: 'Stale safety concern', severity: :high, age_hours: 40.0, exchange_count: 1
@@ -280,7 +263,9 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Helpers::LlmEnhanc
       end
 
       it 'uses the content directly without calling ask' do
-        expect(native_response).not_to receive(:ask)
+        expect(native_response).not_to respond_to(:ask)
+        expect(Legion::LLM).not_to receive(:ask)
+        expect(Legion::LLM).to receive(:chat).once.and_return(native_response)
         result = described_class.analyze_stale_conflict(
           description: 'Stale safety concern', severity: :high, age_hours: 40.0, exchange_count: 1
         )

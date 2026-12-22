@@ -9,12 +9,17 @@ on:
 jobs:
   ci:
     uses: LegionIO/.github/.github/workflows/ci.yml@main
+    with:
+      companion-gems: &llm-gem >-
+        ${{ github.event_name == 'pull_request' && '{"legion-llm":{"repository":"LegionIO/legion-llm","ref":"0d1164581901d7839bfd8c228ca1db3a11d215e3"}}' || '{}' }}
 
   excluded-files:
     uses: LegionIO/.github/.github/workflows/excluded-files.yml@main
 
   security:
     uses: LegionIO/.github/.github/workflows/security-scan.yml@main
+    with:
+      companion-gems: *llm-gem
 
   version-changelog:
     uses: LegionIO/.github/.github/workflows/version-changelog.yml@main

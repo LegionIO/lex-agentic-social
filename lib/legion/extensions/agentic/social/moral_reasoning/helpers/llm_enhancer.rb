@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 require 'timeout'
-require 'legion/logging'
+require 'legion/llm'
+require 'legion/extensions/agentic/social/moral_reasoning/helpers/constants'
 
 module Legion
   module Extensions
@@ -17,46 +18,39 @@ module Legion
                 Output structured reasoning, not opinions. Be concise.
               PROMPT
 
-              extend Legion::Logging::Helper
+              extend Legion::LLM::Helper
 
               module_function
 
-              # Standalone clients can run without the optional inference host.
-              def available?(**)
-                return false unless defined?(Legion::LLM)
-
-                Legion::LLM.started?
-              rescue IOError, SystemCallError, Timeout::Error => e
-                handle_exception(e, level: :warn, operation: :llm_available)
-                false
-              end
-
               def evaluate_action(action:, description:, foundations:, **)
+                return unless llm_connected?
+
                 prompt = build_evaluate_action_prompt(action: action, description: description, foundations: foundations)
-                parse_evaluate_action_response(llm_text(prompt: prompt, operation: :evaluate_action))
+                response = llm_chat(
+                  message: prompt, system: SYSTEM_PROMPT,
+                  caller: { extension: 'lex-agentic-social', mode: :moral_reasoning },
+                  debate: false, tools: [], tool_choice: { mode: :none }
+                )
+                parse_evaluate_action_response(text: response.message[:content])
+              rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
+                handle_exception(e, level: :warn, operation: :evaluate_action)
+                nil
               end
 
               def resolve_dilemma(dilemma_description:, options:, framework:, **)
+                return unless llm_connected?
+
                 prompt = build_resolve_dilemma_prompt(dilemma_description: dilemma_description, options: options, framework: framework)
-                parse_resolve_dilemma_response(llm_text(prompt: prompt, operation: :resolve_dilemma))
-              end
-
-              def llm_text(prompt:, operation:)
-                return unless defined?(Legion::LLM)
-
-                response = Legion::LLM.chat(
-                  message: [
-                    { role: 'system', content: SYSTEM_PROMPT },
-                    { role: 'user', content: prompt }
-                  ],
-                  caller:  { extension: 'lex-agentic-social', mode: :moral_reasoning }
+                response = llm_chat(
+                  message: prompt, system: SYSTEM_PROMPT,
+                  caller: { extension: 'lex-agentic-social', mode: :moral_reasoning },
+                  debate: false, tools: [], tool_choice: { mode: :none }
                 )
-                response&.message&.dig(:content)
+                parse_resolve_dilemma_response(text: response.message[:content], options: options)
               rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
-                handle_exception(e, level: :warn, operation: operation)
+                handle_exception(e, level: :warn, operation: :resolve_dilemma)
                 nil
               end
-              private_class_method :llm_text
 
               def build_evaluate_action_prompt(action:, description:, foundations:)
                 foundation_lines = foundations.map { |name, strength| "  #{name}: #{strength.round(3)}" }.join("\n")
@@ -80,24 +74,28 @@ module Legion
               end
               private_class_method :build_evaluate_action_prompt
 
-              def parse_evaluate_action_response(text)
+              def parse_evaluate_action_response(text:, **)
                 return unless text.is_a?(String)
 
                 reasoning_match = text.match(/REASONING:\s*(.+?)(?=\nIMPACT:|\z)/im)
                 impact_match    = text.match(/IMPACT:\s*(.+)/i)
                 return nil unless reasoning_match && impact_match
 
-                foundation_impacts = parse_impact_string(impact_match.captures.first.strip)
+                foundation_impacts = parse_impact_string(impact_str: impact_match.captures.first.strip)
                 return nil if foundation_impacts.empty?
 
                 { reasoning: reasoning_match.captures.first.strip, foundation_impacts: foundation_impacts }
               end
               private_class_method :parse_evaluate_action_response
 
-              def parse_impact_string(impact_str)
+              def parse_impact_string(impact_str:, **)
                 impact_str.split('|').each_with_object({}) do |pair, hash|
-                  key, val = pair.strip.split('=')
-                  hash[key.strip.to_sym] = val.strip.to_f.clamp(-1.0, 1.0) if key && val
+                  name, value = pair.strip.split('=', 2)
+                  foundation = name&.strip&.to_sym
+                  next unless Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Constants::MORAL_FOUNDATIONS.include?(foundation)
+
+                  impact = Float(value, exception: false)
+                  hash[foundation] = impact.clamp(-1.0, 1.0) if impact&.finite?
                 end
               end
               private_class_method :parse_impact_string
@@ -125,17 +123,23 @@ module Legion
               end
               private_class_method :build_resolve_dilemma_prompt
 
-              def parse_resolve_dilemma_response(text)
+              def parse_resolve_dilemma_response(text:, options:, **)
                 return unless text.is_a?(String)
 
                 chosen_match     = text.match(/CHOSEN:\s*(.+)/i)
-                confidence_match = text.match(/CONFIDENCE:\s*([\d.]+)/i)
+                confidence_match = text.match(/CONFIDENCE:[ \t]*(.+)/i)
                 reasoning_match  = text.match(/REASONING:\s*(.+)/im)
                 return nil unless chosen_match && confidence_match && reasoning_match
 
+                chosen = chosen_match.captures.first.strip
+                return unless options.any? { |option| (option[:id] || option[:action]).to_s == chosen }
+
+                confidence = Float(confidence_match.captures.first.strip, exception: false)
+                return unless confidence&.finite?
+
                 {
-                  chosen_option: chosen_match.captures.first.strip,
-                  confidence:    confidence_match.captures.first.strip.to_f.clamp(0.0, 1.0),
+                  chosen_option: chosen,
+                  confidence:    confidence.clamp(0.0, 1.0),
                   reasoning:     reasoning_match.captures.first.strip
                 }
               end

@@ -10,12 +10,7 @@ module Legion
               LEVELS = %i[low medium high critical].freeze
               POSTURES = %i[speak_once persistent_engagement stubborn_presence].freeze
 
-              # Posture selection thresholds
-              PERSISTENT_THRESHOLD = :high
-              STUBBORN_THRESHOLD   = :critical
-
-              LEVEL_ORDER             = { low: 0, medium: 1, high: 2, critical: 3 }.freeze
-              STALE_CONFLICT_TIMEOUT  = 86_400 # 24 hours
+              LEVEL_ORDER = { low: 0, medium: 1, high: 2, critical: 3 }.freeze
 
               module_function
 

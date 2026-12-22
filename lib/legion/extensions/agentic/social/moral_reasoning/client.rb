@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative 'runners/moral_reasoning'
+require 'legion/extensions/agentic/social/moral_reasoning/runners/moral_reasoning'
 
 module Legion
   module Extensions
@@ -8,7 +8,7 @@ module Legion
       module Social
         module MoralReasoning
           class Client
-            include Runners::MoralReasoning
+            include Legion::Extensions::Agentic::Social::MoralReasoning::Runners::MoralReasoning
 
             def initialize(**); end
           end

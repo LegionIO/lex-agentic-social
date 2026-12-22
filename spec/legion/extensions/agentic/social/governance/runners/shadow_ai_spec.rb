@@ -38,8 +38,8 @@ RSpec.describe Legion::Extensions::Agentic::Social::Governance::Runners::ShadowA
   end
 
   describe '#check_llm_bypass_indicators' do
-    it 'detects a direct key without an optional provider registry' do
-      hide_const('Legion::LLM')
+    it 'detects a direct key when the native registry has no adapters' do
+      expect(Legion::LLM::Call::Registry).to receive(:available).and_return([])
       allow(ENV).to receive(:key?).and_call_original
       allow(ENV).to receive(:key?).with('OPENAI_API_KEY').and_return(false)
       allow(ENV).to receive(:key?).with('ANTHROPIC_API_KEY').and_return(true)
@@ -50,7 +50,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Governance::Runners::ShadowA
       allow(ENV).to receive(:key?).and_call_original
       allow(ENV).to receive(:key?).with('OPENAI_API_KEY').and_return(true)
       allow(ENV).to receive(:key?).with('ANTHROPIC_API_KEY').and_return(false)
-      stub_const('Legion::LLM::Call::Registry', double('provider registry', available: []))
+      allow(Legion::LLM::Call::Registry).to receive(:available).and_return([])
       result = host.check_llm_bypass_indicators
       expect(result[:bypassed]).to be true
       expect(result[:indicators]).to include(:direct_openai_key)
@@ -68,7 +68,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Governance::Runners::ShadowA
       allow(ENV).to receive(:key?).and_call_original
       allow(ENV).to receive(:key?).with('OPENAI_API_KEY').and_return(true)
       allow(ENV).to receive(:key?).with('ANTHROPIC_API_KEY').and_return(false)
-      stub_const('Legion::LLM::Call::Registry', double('provider registry', available: [:openai]))
+      allow(Legion::LLM::Call::Registry).to receive(:available).and_return([:openai])
       result = host.check_llm_bypass_indicators
       expect(result[:bypassed]).to be false
     end

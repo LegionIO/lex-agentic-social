@@ -44,36 +44,42 @@ RSpec.describe Legion::Extensions::Agentic::Social::Helpers::SettingsValidation 
 
   it 'rejects malformed or contradictory values at the section boundary' do
     {
-      initiative:     [
+      initiative:      [
         nil, { min_confidence: 0.9 }, { min_relevance: '0.8' }, { min_evidence: 0 }, { min_evidence: 7 },
         { confirm_conflicts: 'false' }, { cooldown_days: false }, { cooldown_days: { unrelated: 0 } }
       ],
-      calibration:    [
+      calibration:     [
         { max_advisories: 257 }, { history_limit: -1 }, { learning_rate: Float::NAN }, { max_feedback_bytes: 513 },
         { advisory_ttl_seconds: 0 }, { feedback_strength: 0 }, { ignored_phrases: [nil] }, { slow_latency_ratio: 0.1 },
         { baseline_rate: Float::INFINITY }, { length_ratio: Float::INFINITY }, { legacy_weights: { continuation: 1.5 } }, { suppression_threshold: -0.1 }
       ],
-      consent:        [{ min_actions: 1.5 }, { approval_timeout_seconds: 259_201 }, { demotion_threshold: 0.81 }],
-      trust:          [{ initial_trust: 1 }, { penalty: false }, { consider_threshold: 0.95 }],
-      attachment:     [
+      conflict:        [{ stale_timeout_seconds: 0 }, { stale_check_interval_seconds: 1.5 }],
+      moral_reasoning: [
+        { default_weight: 0 }, { default_sensitivity: -0.1 }, { default_severity: 1.1 }, { reinforcement_rate: Float::NAN },
+        { decay_rate: -1 }, { unchosen_impact: 2 }, { min_development_resolutions: 6 }, { min_advancement_resolutions: 0 },
+        { advancement_severity: nil }, { max_dilemmas: 101 }, { max_principles: 51 }, { history_limit: 301 }
+      ],
+      consent:         [{ min_actions: 1.5 }, { approval_timeout_seconds: 259_201 }, { demotion_threshold: 0.81 }],
+      trust:           [{ initial_trust: 1 }, { penalty: false }, { consider_threshold: 0.95 }],
+      attachment:      [
         { absence_gap_multiplier: 0 }, { health_weights: { strength: 0.9 } }, { strength_weights: { frequency_score: 0.9 } },
         { frequency_saturation: 0 }, { variance_bucket_seconds: -1 }, { strength_alpha: 2 },
         { stage_thresholds: { forming: { interactions: 0 } } }, { style_thresholds: { avoidant_frequency: -1 } },
         { separation_tolerance_growth: { initial: -1 } }
       ],
-      governance:     [
+      governance:      [
         { min_council_size: 2 }, { quorum_fraction: 0.5 }, { vote_timeout_seconds: 86_401 }, { proposal_load_limit: 1001 },
         { vote_sweep_interval_seconds: 0 }, { scan_interval_seconds: -1 }
       ],
-      mirror:         [
+      mirror:          [
         { max_events: 501 }, { max_simulations: 301 }, { simulation_confidence: 2 }, { resonance_decay: -1 },
         { decay_interval_seconds: 0 }, { label_upper_bounds: { moderate: 0.8 } }
       ],
-      social_graph:   [
+      social_graph:    [
         { max_groups: 21 }, { reciprocity_window: 51 }, { reputation_weights: { integrity: 0 } },
         { standing_thresholds: { respected: 1 } }, { cohesion_thresholds: { moderate: 0.8 } }
       ],
-      theory_of_mind: [
+      theory_of_mind:  [
         { prediction_history: 201 }, { prediction_alpha: Float::INFINITY }, { max_agent_models: 101 },
         { max_beliefs_per_agent: 51 }, { max_desires_per_agent: 21 }, { max_intentions_per_agent: 11 },
         { belief_decay_rate: -1 }, { intention_confidence_levels: { possible: 2 } }, { desire_priorities: nil }
@@ -153,6 +159,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Helpers::SettingsValidation 
     expect(snapshot[:baselines]).to eq(avg_latency: 20.0, avg_length: 200.0)
     record(id: 'direct')
     expect(react(id: 'direct', content: '', latency: 1, continuation: true)).to include(deltas: [])
+    expect(react(id: 'direct')).to include(feedback: :positive)
   end
 
   it 'keeps cadence policy confined to legacy receipts and merges partial weights' do

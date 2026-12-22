@@ -7,15 +7,13 @@ module Legion
         module MoralReasoning
           module Helpers
             module Constants
+              # Fixed ceilings for retained dilemmas, principles and activity.
               MAX_DILEMMAS = 100
               MAX_PRINCIPLES = 50
               MAX_HISTORY = 300
 
-              DEFAULT_WEIGHT    = 0.5
               WEIGHT_FLOOR      = 0.1
               WEIGHT_CEILING    = 1.0
-              REINFORCEMENT_RATE = 0.1
-              DECAY_RATE        = 0.01
 
               # Haidt's 6 Moral Foundations
               MORAL_FOUNDATIONS = %i[care fairness loyalty authority sanctity liberty].freeze

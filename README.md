@@ -59,7 +59,9 @@ Unmatched, ambiguous or nonhuman replies cannot change weights. Calibration reta
 
 For Theory of Mind, retain the `prediction_id` from `predict_behavior` and pass it with the original `agent_id` to `record_outcome`. Only an explicit observed outcome updates a pending prediction with an action. Incoming conversation leaves pending predictions unchanged.
 
-Use `partner_identity:` on trust updates and lookups for a specific partner. The default deployment snapshot excludes these ratings. Existing deployment-wide consent and peer trust cannot supply a private calibration outcome.
+Use `partner_identity:` on trust updates and lookups for a specific partner. Private ratings stay in that partner's trust map and are excluded from deployment snapshots. Existing deployment-wide consent and peer trust cannot supply a private calibration outcome.
+
+For agent-bound receipts, the stored latency and message-length baselines are descriptive. Timing alone leaves a receipt pending so an explicit positive response or correction can still be matched to it.
 
 ### Optional clarification
 
@@ -93,6 +95,10 @@ The extension validates each section on use. Invalid types, nonfinite values and
 | `initiative` | `min_relevance`, `min_confidence`, `settled_confidence`, `min_evidence` (1–6), `confirm_single_inference`, `confirm_conflicts`, and `cooldown_days` for `unrelated`, `asked`, `dismissed` and `corrected`. The minimum confidence must be below the settled threshold. The two switches let an otherwise eligible hypothesis exceed that ceiling. |
 | `calibration` | `feedback_strength` (positive), `delivered_confidence`, `learning_rate`, `suppression_threshold`, `max_feedback_bytes` (up to 512) and `ignored_phrases` (an array of short literal replies to exclude from explicit grading). `max_advisories`, `advisory_ttl_seconds` and `history_limit` can be reduced from 256, 3600 and 50. |
 | `calibration` for older clients | `baseline_rate`, `min_confidence`, positive `length_ratio`, `fast_latency_ratio` between zero and one, `slow_latency_ratio` above one, and `legacy_weights` for `response_latency`, `message_length`, `direct_address` and `continuation`. These do not provide evidence on agent-bound deliveries. |
+| `conflict` | `stale_timeout_seconds` (86400) defines when an active conflict is stale. `stale_check_interval_seconds` (3600) schedules the check. Both must be positive integers. |
+| `moral_reasoning` | New principles and foundations use `default_weight` (0.5, minimum 0.1). New foundations use `default_sensitivity` (0.5) and dilemmas use `default_severity` (0.5). Explicit inputs take precedence. |
+| `moral_reasoning` updates | `reinforcement_rate` (0.1), `decay_rate` (0.01) and `unchosen_impact` (0.5) apply on the next update. `min_development_resolutions` (3), `min_advancement_resolutions` (5) and `advancement_severity` (0.4) govern stage changes. |
+| `moral_reasoning` limits | `max_dilemmas` (100), `max_principles` (50) and `history_limit` (300) may be reduced. New additions respect lower limits and the history is trimmed on its next write. |
 | `consent` | `evaluation_interval_seconds`, `min_actions`, `cooldown_seconds`, `promotion_threshold` above `demotion_threshold`, `approval_timeout_seconds` up to 259200 and `history_limit` up to 50. Changing recommendations cannot grant autonomous access. |
 | `trust` | `initial_trust`, `consider_threshold`, `delegate_threshold`, `reinforcement`, `penalty`, `decay_rate` and `decay_interval_seconds`. The delegation threshold must exceed both initial trust and the consideration threshold. |
 | `attachment` | `strength_weights`, `strength_alpha`, `frequency_saturation`, `variance_min_observations`, `variance_bucket_seconds`, `stage_thresholds`, `style_thresholds`, `base_separation_tolerance` and `separation_tolerance_growth`. Separation counts can be zero. Reflection uses a positive `absence_gap_multiplier` and `health_weights` for strength, reciprocity and consistency. |
@@ -105,9 +111,29 @@ Explicit positive and negative feedback score `(1 ± feedback_strength) / 2`, gi
 
 Receipt and approval deadlines are set when each request arrives. Changing settings cannot extend them. A shorter grading period keeps replay protection for the original hour. Existing trust snapshots retain their original interpretation. The settings cannot override opt-in, refusals, withdrawal, owner checks, private tags or delivery requirements.
 
+## Conflict and moral reasoning
+
+The standalone clients remain usable while inference is stopped. Conflict records the caller's outcome and any supplied notes. Moral reasoning scores the affected foundations and uses the caller's choice and reasoning to resolve a valid dilemma.
+
+When inference is running, each eligible operation sends one `llm_chat` request with separate system instructions, a user prompt and the Social caller mode. Tools and debate are disabled. The helper reads the completed response's `message[:content]`. Supplying resolution notes skips the conflict call. An unknown, resolved or invalid dilemma also skips inference.
+
+A connection or provider failure is reported through `handle_exception` and leaves the ordinary local behavior available. Programming errors propagate. An advisory choice cannot change the caller's selected option. If the model favors a different option, the caller's reasoning stays with their choice.
+
+```ruby
+require 'legion/extensions/agentic/social/conflict/client'
+require 'legion/extensions/agentic/social/moral_reasoning/client'
+
+conflicts = Legion::Extensions::Agentic::Social::Conflict::Client.new
+item = conflicts.register_conflict(parties: %w[agent partner], severity: :low, description: 'Choose a review time')
+conflicts.resolve_conflict(conflict_id: item[:conflict_id], outcome: :resolved, resolution_notes: 'Review tomorrow')
+
+ethics = Legion::Extensions::Agentic::Social::MoralReasoning::Client.new
+ethics.evaluate_moral_action(action: :share_credit, affected_foundations: %i[care fairness])
+```
+
 ## Actors
 
-The gem defines nine periodic actors. The intervals below are defaults. Timers read the configured interval when scheduled. The governance scan reads registered extension names from the shared Data model. It reports worker approval checks as unavailable if the database has no approval status column. Provider checks consult the enabled adapters registered by the optional LLM host.
+The gem defines nine periodic actors. The intervals below are defaults. Timers read the configured interval when scheduled. The governance scan reads registered extension names from the shared Data model. It reports worker approval checks as unavailable if the database has no approval status column. Provider checks read the enabled adapters from the LLM registry.
 
 - `Legion::Extensions::Agentic::Social::Conflict::Actor::StaleCheck` — every 3600s, checks for stale conflicts
 - `Legion::Extensions::Agentic::Social::Consent::Actor::TierEvaluation` — every 3600s, evaluates and applies consent tiers
@@ -139,13 +165,15 @@ Pass the same verified `partner_identity:` to the trust map's `to_apollo_entries
 
 ## Installation
 
-Social requires Ruby 3.4 or later and `legion-data` 1.11.12 or later. Consent registers its local migration at load time and works in memory when local data is disconnected. When connected, it stores domain state in `Legion::Data::Model::Local::Social::ConsentDomain`.
+Social requires Ruby 3.4 or later, `legion-data` 1.11.12 or later and `legion-llm` 0.16.62 or later. Consent registers its local migration at load time and works in memory when local data is disconnected. When connected, it stores domain state in `Legion::Data::Model::Local::Social::ConsentDomain`.
 
 ```ruby
 gem 'lex-agentic-social'
 ```
 
 ## Development
+
+The Gemfile uses sibling checkouts of Data, LLM, MCP and the LLM extension when present. Pull request checks use the same pinned LLM revision for CI and security while the keyword chat helper awaits publication. Other installations resolve the gemspec dependencies from RubyGems.
 
 ```bash
 bundle install

@@ -2,6 +2,7 @@
 
 require 'bundler'
 require 'legion/logging'
+require 'legion/llm/call/registry'
 require 'legion/data/helper'
 require 'legion/data/settings'
 require 'sequel'
@@ -30,8 +31,7 @@ module Legion
               end
 
               def check_llm_bypass_indicators(**)
-                # The optional LLM host registers enabled instances and aliases.
-                providers = defined?(Legion::LLM::Call::Registry) ? Legion::LLM::Call::Registry.available : []
+                providers = Legion::LLM::Call::Registry.available
                 indicators = []
                 indicators << :direct_openai_key if ENV.key?('OPENAI_API_KEY') && !providers.include?(:openai)
                 indicators << :direct_anthropic_key if ENV.key?('ANTHROPIC_API_KEY') && !providers.include?(:anthropic)
