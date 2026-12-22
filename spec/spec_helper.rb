@@ -26,6 +26,10 @@ module Legion
     module Actors
       class Every
         include Helpers::Lex
+
+        def self.enabled = true
+        def enabled? = self.class.enabled
+        def skip_or_run = yield
       end
 
       class Once

@@ -100,7 +100,7 @@ Use `extensions.agentic.social` in Legion settings. Hosted and standalone caller
 }
 ```
 
-The extension validates each section on use. Invalid types, nonfinite values and inconsistent thresholds raise `ArgumentError`. Use positive integers for counts and durations, booleans for switches, and fractions from 0 to 1 for scores, rates and weights. A zero rate disables the corresponding adjustment. Each set of strength, health or reputation weights must sum to one. Lowering a retention limit trims the affected collection on its next update.
+The extension validates each section on use. The consent timer stays off unless its switch is the literal boolean `true`. Other invalid types, nonfinite values and inconsistent thresholds raise `ArgumentError`. Use positive integers for counts and durations, booleans for switches, and fractions from 0 to 1 for scores, rates and weights. A zero rate disables the corresponding adjustment. Each set of strength, health or reputation weights must sum to one. Lowering a retention limit trims the affected collection on its next update.
 
 | Section | Available settings and limits |
 |---|---|
@@ -111,7 +111,7 @@ The extension validates each section on use. Invalid types, nonfinite values and
 | `moral_reasoning` | New principles and foundations use `default_weight` (0.5, minimum 0.1). New foundations use `default_sensitivity` (0.5) and dilemmas use `default_severity` (0.5). Explicit inputs take precedence. |
 | `moral_reasoning` updates | `reinforcement_rate` (0.1), `decay_rate` (0.01) and `unchosen_impact` (0.5) apply on the next update. `min_development_resolutions` (3), `min_advancement_resolutions` (5) and `advancement_severity` (0.4) govern stage changes. |
 | `moral_reasoning` limits | `max_dilemmas` (100), `max_principles` (50) and `history_limit` (300) may be reduced. New additions respect lower limits and the history is trimmed on its next write. |
-| `consent` | `evaluation_interval_seconds`, `min_actions`, `cooldown_seconds`, `promotion_threshold` above `demotion_threshold`, `approval_timeout_seconds` up to 259200 and `history_limit` up to 50. Changing recommendations cannot grant autonomous access. |
+| `consent` | `evaluation_enabled` defaults to `false`. Set `evaluation_interval_seconds`, `min_actions`, `cooldown_seconds`, `promotion_threshold` above `demotion_threshold`, `approval_timeout_seconds` up to 259200 and `history_limit` up to 50. Changing recommendations cannot grant autonomous access. |
 | `trust` | `initial_trust`, `consider_threshold`, `delegate_threshold`, `reinforcement`, `penalty`, `decay_rate` and `decay_interval_seconds`. The delegation threshold must exceed both initial trust and the consideration threshold. |
 | `attachment` | `strength_weights`, `strength_alpha`, `frequency_saturation`, `variance_min_observations`, `variance_bucket_seconds`, `stage_thresholds`, `style_thresholds`, `base_separation_tolerance` and `separation_tolerance_growth`. Separation counts can be zero. Reflection uses a positive `absence_gap_multiplier` and `health_weights` for strength, reciprocity and consistency. |
 | `mirror` | `max_events` up to 500, `max_simulations` and `history_limit` up to 300, `simulation_confidence`, `default_resonance`, `resonance_boost`, `resonance_decay` and `decay_interval_seconds`. The four ordered `label_upper_bounds` define the same five bands for resonance, empathy and confidence. |
@@ -127,7 +127,7 @@ Receipt and approval deadlines are set when each request arrives. Changing setti
 
 The standalone clients remain usable while inference is stopped. Conflict records the caller's outcome and any supplied notes. Moral reasoning scores the affected foundations and uses the caller's choice and reasoning to resolve a valid dilemma.
 
-When inference is running, each eligible operation sends one `llm_chat` request with separate system instructions, a user prompt and the Social caller mode. Tools and debate are disabled. The helper reads the completed response's `message[:content]`. Supplying resolution notes skips the conflict call. An unknown, resolved or invalid dilemma also skips inference.
+When inference is running, each eligible operation sends one `llm_chat` request with separate system instructions, a user prompt and the Social caller mode. Tools and debate are disabled. The helper accepts assistant text only when the response has no tools and ends with `end_turn` or `stop_sequence`. A truncated, filtered or failed answer leaves the local evaluation and caller's reasoning intact. Supplying resolution notes skips the conflict call. An unknown, resolved or invalid dilemma also skips inference.
 
 A connection or provider failure is reported through `handle_exception` and leaves the ordinary local behavior available. Programming errors propagate. An advisory choice cannot change the caller's selected option. If the model favors a different option, the caller's reasoning stays with their choice.
 
@@ -148,7 +148,7 @@ ethics.evaluate_moral_action(action: :share_credit, affected_foundations: %i[car
 The gem defines nine periodic actors. The intervals below are defaults. Timers read the configured interval when scheduled. The governance scan reads registered extension names from the shared Data model. It reports worker approval checks as unavailable if the database has no approval status column. Provider checks read the enabled adapters from the LLM registry.
 
 - `Legion::Extensions::Agentic::Social::Conflict::Actor::StaleCheck` — every 3600s, checks for stale conflicts
-- `Legion::Extensions::Agentic::Social::Consent::Actor::TierEvaluation` — every 3600s, evaluates and applies consent tiers
+- `Legion::Extensions::Agentic::Social::Consent::Actor::TierEvaluation` is off by default. Set `extensions.agentic.social.consent.evaluation_enabled` to the boolean `true` before actor startup to schedule it. The first evaluation waits for `evaluation_interval_seconds` (3600 by default). Switching it off blocks subsequent ticks. Manual `evaluate_and_apply_tiers` calls remain available. Evaluation can apply promotions and demotions, request approval for autonomous access and expire pending approvals. Autonomous access still requires approval.
 - `Legion::Extensions::Agentic::Social::Governance::Actor::ShadowAiScan` — every 86,400s, scans for shadow AI activity
 - `Legion::Extensions::Agentic::Social::Governance::Actor::VoteTimeout` — every 300s, times out expired proposals
 - `Legion::Extensions::Agentic::Social::JointAttention::Actor::Decay` — every 120s, decays joint attention focus

@@ -1,6 +1,12 @@
 # frozen_string_literal: true
 
 RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Helpers::LlmEnhancer do
+  def assistant_response(message:, **)
+    Legion::LLM::Inference::Response.build(
+      request_id: 'request', conversation_id: 'thread', stop: { reason: :end_turn }, message: { role: :assistant }.merge(message)
+    )
+  end
+
   before { allow(Legion::LLM).to receive(:started?).and_return(true) }
 
   it 'uses the native connectivity and chat helper for direct calls' do
@@ -34,7 +40,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Helpers::LlmEnhanc
 
   describe '.suggest_resolution' do
     let(:fake_response) do
-      double(message: { content: <<~TEXT })
+      assistant_response(message: { content: <<~TEXT })
         OUTCOME: resolved
         NOTES: Both parties agreed to table the discussion for 48 hours. The agent will document its reasoning and the human partner will review before resuming.
       TEXT
@@ -71,7 +77,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Helpers::LlmEnhanc
 
     it 'handles deferred outcome' do
       allow(Legion::LLM).to receive(:chat).and_return(
-        double(message: { content: "OUTCOME: deferred\nNOTES: Issue requires more context before resolution." })
+        assistant_response(message: { content: "OUTCOME: deferred\nNOTES: Issue requires more context before resolution." })
       )
       result = described_class.suggest_resolution(
         description: 'Ongoing concern', severity: :medium, exchanges: []
@@ -81,7 +87,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Helpers::LlmEnhanc
 
     it 'handles escalated outcome' do
       allow(Legion::LLM).to receive(:chat).and_return(
-        double(message: { content: "OUTCOME: escalated\nNOTES: Critical disagreement requires governance council review." })
+        assistant_response(message: { content: "OUTCOME: escalated\nNOTES: Critical disagreement requires governance council review." })
       )
       result = described_class.suggest_resolution(
         description: 'Safety concern', severity: :critical, exchanges: []
@@ -90,7 +96,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Helpers::LlmEnhanc
     end
 
     context 'when LLM returns nil content' do
-      before { allow(Legion::LLM).to receive(:chat).and_return(double(message: { content: nil })) }
+      before { allow(Legion::LLM).to receive(:chat).and_return(assistant_response(message: { content: nil })) }
 
       it 'returns nil' do
         result = described_class.suggest_resolution(
@@ -115,8 +121,8 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Helpers::LlmEnhanc
     context 'when the inference host returns a message envelope' do
       let(:native_response) do
         Legion::LLM::Inference::Response.build(
-          request_id: 'request', conversation_id: 'thread', message: { role:    :assistant,
-                                                                       content: "OUTCOME: resolved\nNOTES: Native dispatch resolved the conflict directly." }
+          request_id: 'request', conversation_id: 'thread', stop: { reason: :stop_sequence },
+          message: { role: :assistant, content: "OUTCOME: resolved\nNOTES: Native dispatch resolved the conflict directly." }
         )
       end
 
@@ -164,7 +170,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Helpers::LlmEnhanc
 
   describe '.analyze_stale_conflict' do
     let(:fake_response) do
-      double(message: { content: <<~TEXT })
+      assistant_response(message: { content: <<~TEXT })
         RECOMMENDATION: escalate
         ANALYSIS: This conflict has persisted for 36 hours without progress. The critical severity and lack of exchanges suggests governance council intervention.
       TEXT
@@ -189,7 +195,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Helpers::LlmEnhanc
 
     it 'handles retry recommendation' do
       allow(Legion::LLM).to receive(:chat).and_return(
-        double(message: { content: "RECOMMENDATION: retry\nANALYSIS: The conflict may be resolvable with a fresh attempt after cooling off." })
+        assistant_response(message: { content: "RECOMMENDATION: retry\nANALYSIS: The conflict may be resolvable with a fresh attempt after cooling off." })
       )
       result = described_class.analyze_stale_conflict(
         description: 'Minor dispute', severity: :low, age_hours: 25.0, exchange_count: 1
@@ -199,7 +205,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Helpers::LlmEnhanc
 
     it 'handles close recommendation' do
       allow(Legion::LLM).to receive(:chat).and_return(
-        double(message: { content: "RECOMMENDATION: close\nANALYSIS: The issue is no longer relevant and can be safely closed." })
+        assistant_response(message: { content: "RECOMMENDATION: close\nANALYSIS: The issue is no longer relevant and can be safely closed." })
       )
       result = described_class.analyze_stale_conflict(
         description: 'Old dispute', severity: :low, age_hours: 48.0, exchange_count: 0
@@ -208,7 +214,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Helpers::LlmEnhanc
     end
 
     context 'when LLM returns nil content' do
-      before { allow(Legion::LLM).to receive(:chat).and_return(double(message: { content: nil })) }
+      before { allow(Legion::LLM).to receive(:chat).and_return(assistant_response(message: { content: nil })) }
 
       it 'returns nil' do
         result = described_class.analyze_stale_conflict(
@@ -233,8 +239,8 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Helpers::LlmEnhanc
     context 'when the inference host returns a message envelope' do
       let(:native_response) do
         Legion::LLM::Inference::Response.build(
-          request_id: 'request', conversation_id: 'thread', message: { role:    :assistant,
-                                                                       content: "RECOMMENDATION: escalate\nANALYSIS: Native dispatch recommends escalation." }
+          request_id: 'request', conversation_id: 'thread', stop: { reason: :stop_sequence },
+          message: { role: :assistant, content: "RECOMMENDATION: escalate\nANALYSIS: Native dispatch recommends escalation." }
         )
       end
 

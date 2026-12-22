@@ -8,6 +8,8 @@
 - Ask whether to consult an already authorized reference for a supported open need, subject to the existing clarification controls. The answer cannot grant access.
 
 ### Fixed
+- Disable scheduled consent tier evaluation by default. A timer requires `consent.evaluation_enabled` set to `true` at startup and at each tick. Explicit evaluation and approval rules stay unchanged.
+- Ignore incomplete, filtered, failed and tool-bearing answers in conflict and moral reasoning. Keep the caller's decision, local stale notice and mechanical evaluation when inference cannot supply a completed assistant answer.
 - Preserve the score for a claimed delivery when a human reply is retried after interruption. A bounded replay marker, weights and history travel in the same private snapshot. A conflicting or stale claim cannot change weights.
 - Separate human choices, verified task checks and contact counts. A conversation alone cannot raise reliability or create a reciprocal exchange or a presumed intention. Retire the role-based `partner_signal` and `peer_signal` settings.
 

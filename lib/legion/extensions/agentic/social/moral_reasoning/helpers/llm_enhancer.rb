@@ -31,6 +31,8 @@ module Legion
                   caller: { extension: 'lex-agentic-social', mode: :moral_reasoning },
                   debate: false, tools: [], tool_choice: { mode: :none }
                 )
+                return unless completed?(response: response)
+
                 parse_evaluate_action_response(text: response.message[:content])
               rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
                 handle_exception(e, level: :warn, operation: :evaluate_action)
@@ -46,11 +48,20 @@ module Legion
                   caller: { extension: 'lex-agentic-social', mode: :moral_reasoning },
                   debate: false, tools: [], tool_choice: { mode: :none }
                 )
+                return unless completed?(response: response)
+
                 parse_resolve_dilemma_response(text: response.message[:content], options: options)
               rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
                 handle_exception(e, level: :warn, operation: :resolve_dilemma)
                 nil
               end
+
+              def completed?(response:, **)
+                response.is_a?(Legion::LLM::Inference::Response) && response.tools == [] &&
+                  response.stop.is_a?(Hash) && %i[end_turn stop_sequence].include?(response.stop[:reason]) &&
+                  response.message.is_a?(Hash) && response.message[:role] == :assistant
+              end
+              private_class_method :completed?
 
               def build_evaluate_action_prompt(action:, description:, foundations:)
                 foundation_lines = foundations.map { |name, strength| "  #{name}: #{strength.round(3)}" }.join("\n")
@@ -75,7 +86,7 @@ module Legion
               private_class_method :build_evaluate_action_prompt
 
               def parse_evaluate_action_response(text:, **)
-                return unless text.is_a?(String)
+                return unless text.is_a?(String) && text.valid_encoding?
 
                 reasoning_match = text.match(/REASONING:\s*(.+?)(?=\nIMPACT:|\z)/im)
                 impact_match    = text.match(/IMPACT:\s*(.+)/i)
@@ -124,7 +135,7 @@ module Legion
               private_class_method :build_resolve_dilemma_prompt
 
               def parse_resolve_dilemma_response(text:, options:, **)
-                return unless text.is_a?(String)
+                return unless text.is_a?(String) && text.valid_encoding?
 
                 chosen_match     = text.match(/CHOSEN:\s*(.+)/i)
                 confidence_match = text.match(/CONFIDENCE:[ \t]*(.+)/i)

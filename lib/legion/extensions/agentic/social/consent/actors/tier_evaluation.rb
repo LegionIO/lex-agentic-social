@@ -10,6 +10,26 @@ module Legion
         module Consent
           module Actor
             class TierEvaluation < Legion::Extensions::Actors::Every
+              # Keep the host's actor switch in addition to the operator's
+              # explicit consent policy. Discovery must not open the store.
+              def self.enabled(...)
+                return false unless super
+
+                policy = Legion::Extensions::Agentic::Social.settings[:consent]
+                policy.is_a?(Hash) && policy[:evaluation_enabled].equal?(true)
+              end
+
+              # Older Every implementations start scheduling in initialize,
+              # before discovery checks the actor predicate.
+              def initialize(**)
+                super if enabled?
+              end
+
+              # An already scheduled timer can outlive a settings reload.
+              def skip_or_run(...)
+                super if enabled?
+              end
+
               def runner_class
                 Legion::Extensions::Agentic::Social::Consent::Runners::Consent
               end

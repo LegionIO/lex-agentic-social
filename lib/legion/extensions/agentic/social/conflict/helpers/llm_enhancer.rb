@@ -30,6 +30,8 @@ module Legion
                   caller: { extension: 'lex-agentic-social', mode: :conflict },
                   debate: false, tools: [], tool_choice: { mode: :none }
                 )
+                return unless completed?(response: response)
+
                 parse_suggest_resolution_response(text: response.message[:content])
               rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
                 handle_exception(e, level: :warn, operation: :suggest_resolution)
@@ -50,11 +52,20 @@ module Legion
                   caller: { extension: 'lex-agentic-social', mode: :conflict },
                   debate: false, tools: [], tool_choice: { mode: :none }
                 )
+                return unless completed?(response: response)
+
                 parse_analyze_stale_conflict_response(text: response.message[:content])
               rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
                 handle_exception(e, level: :warn, operation: :analyze_stale_conflict)
                 nil
               end
+
+              def completed?(response:, **)
+                response.is_a?(Legion::LLM::Inference::Response) && response.tools == [] &&
+                  response.stop.is_a?(Hash) && %i[end_turn stop_sequence].include?(response.stop[:reason]) &&
+                  response.message.is_a?(Hash) && response.message[:role] == :assistant
+              end
+              private_class_method :completed?
 
               def build_suggest_resolution_prompt(description:, severity:, exchanges:)
                 exchange_lines = exchanges.map { |e| "[#{e[:speaker]}]: #{e[:message]}" }.join("\n")
@@ -77,7 +88,7 @@ module Legion
               private_class_method :build_suggest_resolution_prompt
 
               def parse_suggest_resolution_response(text:, **)
-                return unless text.is_a?(String)
+                return unless text.is_a?(String) && text.valid_encoding?
 
                 outcome_match = text.match(/OUTCOME:\s*(resolved|deferred|escalated)/i)
                 notes_match   = text.match(/NOTES:\s*(.+)/im)
@@ -108,7 +119,7 @@ module Legion
               private_class_method :build_analyze_stale_conflict_prompt
 
               def parse_analyze_stale_conflict_response(text:, **)
-                return unless text.is_a?(String)
+                return unless text.is_a?(String) && text.valid_encoding?
 
                 rec_match      = text.match(/RECOMMENDATION:\s*(escalate|retry|close)/i)
                 analysis_match = text.match(/ANALYSIS:\s*(.+)/im)

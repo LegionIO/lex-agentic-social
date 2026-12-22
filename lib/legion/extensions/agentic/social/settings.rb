@@ -55,7 +55,8 @@ module Legion
             conflict:        { stale_timeout_seconds: 86_400, stale_check_interval_seconds: 3600 },
             moral_reasoning: moral_reasoning_defaults,
             consent:         {
-              evaluation_interval_seconds: 3600, min_actions: 10, promotion_threshold: 0.8, demotion_threshold: 0.5,
+              evaluation_enabled: false, evaluation_interval_seconds: 3600, min_actions: 10,
+              promotion_threshold: 0.8, demotion_threshold: 0.5,
               cooldown_seconds: 86_400, approval_timeout_seconds: APPROVAL_TIMEOUT_CEILING, history_limit: CONSENT_HISTORY_CAPACITY
             },
             trust:           {

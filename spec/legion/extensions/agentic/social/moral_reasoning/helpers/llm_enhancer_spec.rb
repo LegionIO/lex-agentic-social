@@ -12,6 +12,12 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
     ]
   end
 
+  def assistant_response(message:, **)
+    Legion::LLM::Inference::Response.build(
+      request_id: 'request', conversation_id: 'thread', stop: { reason: :end_turn }, message: { role: :assistant }.merge(message)
+    )
+  end
+
   before { allow(Legion::LLM).to receive(:started?).and_return(true) }
 
   it 'uses the native connectivity and chat helper for direct calls' do
@@ -49,7 +55,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
         REASONING: This action demonstrates care for others and promotes fairness. It strengthens the foundational values of justice and compassion.
         IMPACT: care=0.3 | fairness=0.2 | loyalty=-0.1 | authority=0.0 | sanctity=0.1 | liberty=0.15
       TEXT
-      double(message: { content: content })
+      assistant_response(message: { content: content })
     end
 
     before do
@@ -82,7 +88,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
 
     it 'ignores invalid foundation names and nonnumeric impact values' do
       text = "REASONING: Test\nIMPACT: care=bad | unknown=0.5 | fairness=5 | liberty=-8"
-      allow(Legion::LLM).to receive(:chat).and_return(double(message: { content: text }))
+      allow(Legion::LLM).to receive(:chat).and_return(assistant_response(message: { content: text }))
       result = enhancer.evaluate_action(action: :test, description: 'test', foundations: foundations)
       expect(result[:foundation_impacts]).to eq(fairness: 1.0, liberty: -1.0)
     end
@@ -125,7 +131,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
 
     context 'when response has no content' do
       before do
-        allow(Legion::LLM).to receive(:chat).and_return(double(message: { content: nil }))
+        allow(Legion::LLM).to receive(:chat).and_return(assistant_response(message: { content: nil }))
       end
 
       it 'returns nil' do
@@ -140,7 +146,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
 
     context 'when response has malformed IMPACT line' do
       before do
-        bad_response = double(message: { content: 'REASONING: some text only, no IMPACT line' })
+        bad_response = assistant_response(message: { content: 'REASONING: some text only, no IMPACT line' })
         allow(Legion::LLM).to receive(:chat).and_return(bad_response)
       end
 
@@ -156,7 +162,8 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
           REASONING: Native dispatch evaluated this action as broadly positive.
           IMPACT: care=0.4 | fairness=0.3 | loyalty=0.1 | authority=0.0 | sanctity=0.2 | liberty=0.1
         TEXT
-        Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'thread', message: { role: :assistant, content: content })
+        Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'thread', stop: { reason: :stop_sequence },
+                                               message: { role: :assistant, content: content })
       end
 
       before do
@@ -208,7 +215,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
         CONFIDENCE: 0.82
         REASONING: From a care ethics perspective, prioritizing the wellbeing of those directly affected aligns with the core principle of nurturing relationships and responding to vulnerability.
       TEXT
-      double(message: { content: content })
+      assistant_response(message: { content: content })
     end
 
     before do
@@ -230,7 +237,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
 
     it 'declines a recommendation with malformed confidence' do
       text = "CHOSEN: opt_a\nCONFIDENCE: 0.8.1\nREASONING: Test"
-      allow(Legion::LLM).to receive(:chat).and_return(double(message: { content: text }))
+      allow(Legion::LLM).to receive(:chat).and_return(assistant_response(message: { content: text }))
       expect(enhancer.resolve_dilemma(dilemma_description: 'Test', options: options, framework: :care)).to be_nil
     end
 
@@ -261,7 +268,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
 
     context 'when response is malformed' do
       before do
-        bad_response = double(message: { content: 'This is just some text without any format markers.' })
+        bad_response = assistant_response(message: { content: 'This is just some text without any format markers.' })
         allow(Legion::LLM).to receive(:chat).and_return(bad_response)
       end
 
@@ -282,7 +289,8 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
           CONFIDENCE: 0.75
           REASONING: Native dispatch selected option b based on deontological constraints.
         TEXT
-        Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'thread', message: { role: :assistant, content: content })
+        Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'thread', stop: { reason: :stop_sequence },
+                                               message: { role: :assistant, content: content })
       end
 
       before do

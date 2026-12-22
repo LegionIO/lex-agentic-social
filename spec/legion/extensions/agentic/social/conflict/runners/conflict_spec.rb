@@ -114,12 +114,27 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Runners::Conflict 
 
     context 'with LLM available' do
       let(:fake_analysis_response) do
-        double(message: { content: "RECOMMENDATION: escalate\nANALYSIS: The conflict has stalled and needs governance intervention." })
+        Legion::LLM::Inference::Response.build(
+          request_id: 'request', conversation_id: 'thread', stop: { reason: :end_turn },
+          message: { role: :assistant, content: "RECOMMENDATION: escalate\nANALYSIS: The conflict has stalled and needs governance intervention." }
+        )
       end
 
       before do
         allow(Legion::LLM).to receive(:started?).and_return(true)
         allow(Legion::LLM).to receive(:chat).and_return(fake_analysis_response)
+      end
+
+      it 'keeps the local stale notice when a provider filters the analysis' do
+        expect(Legion::LLM).to receive(:chat).once.and_return(fake_analysis_response.with(stop: { reason: :content_filter }))
+        record = client.register_conflict(parties: %w[a b], severity: :high, description: 'ongoing issue')
+        conflict = client.get_conflict(conflict_id: record[:conflict_id])[:conflict]
+        timeout = Legion::Extensions::Agentic::Social.settings[:conflict][:stale_timeout_seconds]
+        conflict[:created_at] = Time.now.utc - timeout - 1
+
+        client.check_stale_conflicts
+
+        expect(conflict[:exchanges].last[:message]).to eq("conflict marked stale — no resolution after #{timeout} seconds")
       end
 
       it 'includes LLM analysis in the stale system exchange message' do
@@ -140,10 +155,13 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Runners::Conflict 
 
   describe '#resolve_conflict with LLM' do
     let(:fake_resolution_response) do
-      double(message: { content: <<~TEXT })
+      content = <<~TEXT
         OUTCOME: resolved
         NOTES: Both parties reached a compromise after reviewing the evidence. Next steps include documenting the outcome and monitoring for recurrence.
       TEXT
+      Legion::LLM::Inference::Response.build(
+        request_id: 'request', conversation_id: 'thread', stop: { reason: :end_turn }, message: { role: :assistant, content: content }
+      )
     end
 
     before do
@@ -159,6 +177,14 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Runners::Conflict 
       expect(conflict[:resolution_notes]).to include('compromise')
       expect(conflict[:outcome]).to eq(:compromise)
       expect(Legion::LLM).to have_received(:chat).once
+    end
+
+    it 'preserves the requested outcome without storing notes from a failed response' do
+      expect(Legion::LLM).to receive(:chat).once.and_return(fake_resolution_response.with(stop: { reason: :error }))
+      record = client.register_conflict(parties: %w[a b], severity: :medium, description: 'test conflict')
+      client.resolve_conflict(conflict_id: record[:conflict_id], outcome: :compromise)
+
+      expect(client.get_conflict(conflict_id: record[:conflict_id])[:conflict]).to include(outcome: :compromise, resolution_notes: nil)
     end
 
     it 'leaves the conflict open if an inference contract is broken' do
