@@ -52,9 +52,17 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Helpers::LlmEnhanc
 
     it 'reports a provider failure once without resubmitting the prompt' do
       failure = Legion::LLM::LLMError.new('provider unavailable')
-      expect(Legion::LLM).to receive(:chat).once.and_raise(failure)
+      expect(described_class.log).to receive(:unknown).once.ordered
+      expect(Legion::LLM).to receive(:chat).once.ordered.and_raise(failure)
       expect(described_class).to receive(:handle_exception).once.with(equal(failure), level: :warn, operation: :suggest_resolution)
       expect(described_class.suggest_resolution(description: 'test', severity: :high, exchanges: [])).to be_nil
+    end
+
+    it 'omits the marker when prompt construction fails before dispatch' do
+      allow(described_class).to receive(:build_suggest_resolution_prompt).and_raise(ArgumentError, 'invalid prompt')
+      expect(described_class.log).not_to receive(:unknown)
+      expect(Legion::LLM).not_to receive(:chat)
+      expect { described_class.suggest_resolution(description: 'test', severity: :high, exchanges: []) }.to raise_error(ArgumentError)
     end
 
     it 'does not swallow errors in the inference invocation' do

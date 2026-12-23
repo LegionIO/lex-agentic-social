@@ -184,6 +184,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Runners::Mor
 
     it 'does not send an invalid choice to inference' do
       allow(Legion::LLM).to receive(:started?).and_return(true)
+      expect(Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::LlmEnhancer.log).not_to receive(:unknown)
       expect(Legion::LLM).not_to receive(:chat)
       result = client.resolve_moral_dilemma(dilemma_id: dilemma_id, option_id: 'not-an-option', reasoning: 'manual', framework: :care)
       expect(result).to eq(success: false, reason: :invalid_option)

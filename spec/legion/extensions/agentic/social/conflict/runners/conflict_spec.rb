@@ -195,6 +195,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Runners::Conflict 
     end
 
     it 'preserves caller-provided resolution_notes over LLM' do
+      expect(Legion::Extensions::Agentic::Social::Conflict::Helpers::LlmEnhancer.log).not_to receive(:unknown)
       expect(Legion::LLM).not_to receive(:chat)
       c = client.register_conflict(parties: %w[a b], severity: :medium, description: 'test conflict')
       client.resolve_conflict(conflict_id: c[:conflict_id], outcome: :compromise, resolution_notes: 'manual notes')

@@ -188,6 +188,12 @@ gem 'lex-agentic-social'
 ## Runtime logs
 
 The extension uses Legion’s logger and the current request or task context.
+Look for `action=gaia_llm_call source=lex-agentic-social` at the native
+`unknown` level (purple when color is enabled). Each marker precedes one
+chat attempt and reports the operation, user prompt bytes (`input_bytes`),
+system instruction bytes and number of exchanges, foundations or options.
+It omits the text itself. A skipped call emits no marker.
+
 Debug events show timer intervals and decision inputs such as evidence counts.
 Info events include the runner action, outcome and monotonic `duration_ms`.
 The calibration client reports whether a claim was accepted and whether it

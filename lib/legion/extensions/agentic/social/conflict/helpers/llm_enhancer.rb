@@ -30,6 +30,8 @@ module Legion
                 log.debug("[conflict] inference action=#{__method__} tools=false")
 
                 prompt = build_suggest_resolution_prompt(description: description, severity: severity, exchanges: exchanges)
+                log.unknown("action=gaia_llm_call source=lex-agentic-social operation=#{__method__} api=chat " \
+                            "input_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize} exchange_count=#{exchanges.size}")
                 response = llm_chat(
                   message: prompt, system: SYSTEM_PROMPT,
                   caller: { extension: 'lex-agentic-social', mode: :conflict },
@@ -67,6 +69,8 @@ module Legion
                   age_hours:      age_hours,
                   exchange_count: exchange_count
                 )
+                log.unknown("action=gaia_llm_call source=lex-agentic-social operation=#{__method__} api=chat " \
+                            "input_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize} exchange_count=#{exchange_count}")
                 response = llm_chat(
                   message: prompt, system: SYSTEM_PROMPT,
                   caller: { extension: 'lex-agentic-social', mode: :conflict },

@@ -31,6 +31,8 @@ module Legion
                 log.debug("[moral_reasoning] inference action=#{__method__} tools=false")
 
                 prompt = build_evaluate_action_prompt(action: action, description: description, foundations: foundations)
+                log.unknown("action=gaia_llm_call source=lex-agentic-social operation=#{__method__} api=chat " \
+                            "input_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize} foundation_count=#{foundations.size}")
                 response = llm_chat(
                   message: prompt, system: SYSTEM_PROMPT,
                   caller: { extension: 'lex-agentic-social', mode: :moral_reasoning },
@@ -63,6 +65,8 @@ module Legion
                 log.debug("[moral_reasoning] inference action=#{__method__} tools=false")
 
                 prompt = build_resolve_dilemma_prompt(dilemma_description: dilemma_description, options: options, framework: framework)
+                log.unknown("action=gaia_llm_call source=lex-agentic-social operation=#{__method__} api=chat " \
+                            "input_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize} option_count=#{options.size}")
                 response = llm_chat(
                   message: prompt, system: SYSTEM_PROMPT,
                   caller: { extension: 'lex-agentic-social', mode: :moral_reasoning },
