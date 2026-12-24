@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.5] - 2026-12-24
+
+### Added
+- Let callers distinguish a direct usefulness judgment from a general acknowledgment during feedback classification. The optional block receives only the scope. The existing return values and input checks stay the same.
+
 ## [0.2.4] - 2026-12-22
 
 ### Added

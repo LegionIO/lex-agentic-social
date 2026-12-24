@@ -1,6 +1,6 @@
 # lex-agentic-social
 
-Version 0.2.4 brings social cognition, governance and multi-agent interaction together under `Legion::Extensions::Agentic::Social`.
+Version 0.2.5 brings social cognition, governance and multi-agent interaction together under `Legion::Extensions::Agentic::Social`.
 
 ## Sub-Modules
 
@@ -30,6 +30,8 @@ Version 0.2.4 brings social cognition, governance and multi-agent interaction to
 ## Learning from a partner
 
 Use `Legion::Extensions::Agentic::Social::Calibration.feedback` on a single verified human turn. It is a deterministic classifier. The caller owns authentication, conversation history reconciliation, and approval to learn. Pass source and content types through from the original frame. A classification alone cannot establish which action was useful.
+
+An optional block receives `:usefulness` once for a direct helpful or unhelpful judgment. General praise, thanks, negative reports about correctness and corrections do not yield that scope. The method still returns its original classification. The application must verify the delivered answer and identify what the person is rating.
 
 ```ruby
 require 'legion/extensions/agentic/social/calibration'
