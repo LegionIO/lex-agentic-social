@@ -3,6 +3,7 @@
 ## [0.2.4] - 2026-12-22
 
 ### Added
+- Configure Joint Attention, Mentalizing and Mirror System decay independently with positive whole seconds. Preserve existing intervals and keep Mirror resonance separate.
 - Emit one native `log.unknown` marker immediately before each Conflict or Moral Reasoning chat call. Include the operation, prompt and system byte counts, and the relevant item count. Skipped calls emit no marker.
 - Report social decisions, timer intervals, runner outcomes and elapsed milliseconds through Legion logging. Distinguish new feedback from replay, invalid evidence and incomplete inference.
 - Accept a verified counterpart and an installation as distinct inputs. Rebuild each attachment from its relationship and project snapshot without updating shared runner state.

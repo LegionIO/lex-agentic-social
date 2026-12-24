@@ -2,6 +2,10 @@
 
 require 'spec_helper'
 require 'legion/extensions/agentic/social/consent/actors/tier_evaluation'
+require 'legion/extensions/agentic/social/joint_attention/actors/decay'
+require 'legion/extensions/agentic/social/mentalizing/actors/decay'
+require 'legion/extensions/agentic/social/mirror/actors/resonance_decay'
+require 'legion/extensions/agentic/social/mirror_system/actors/decay'
 require 'legion/extensions/agentic/social/trust/actors/decay'
 require 'legion/extensions/agentic/social/governance/actors/vote_timeout'
 
@@ -124,6 +128,36 @@ RSpec.describe 'Social deployment settings' do
     social[:social_graph][:reputation_alpha] = 0
     client.update_reputation(agent_id: 'peer', dimension: :reliability, signal: 0)
     expect(client.agent_reputation(agent_id: 'peer')[:composite]).to eq(0.45)
+  end
+
+  [
+    [Legion::Extensions::Agentic::Social::JointAttention::Actor::Decay, :joint_attention, 120],
+    [Legion::Extensions::Agentic::Social::Mentalizing::Actor::Decay, :mentalizing, 300],
+    [Legion::Extensions::Agentic::Social::MirrorSystem::Actor::Decay, :mirror_system, 120]
+  ].each do |timer, section, default|
+    describe "#{section}.decay_interval_seconds" do
+      subject(:actor) { timer.allocate }
+
+      it 'keeps the local schedule independent of mirror resonance' do
+        social[:mirror] = { decay_interval_seconds: 90 }
+        expect(actor.time).to eq(default)
+        social[section] = { decay_interval_seconds: 17 }
+        expect(actor.time).to eq(17)
+        expect(Legion::Extensions::Agentic::Social::Mirror::Actor::ResonanceDecay.allocate.time).to eq(90)
+        expect(actor.use_runner?).to be(false)
+        expect(actor.run_now?).to be(false)
+        expect(actor.runner_class.public_method_defined?(actor.runner_function)).to be(true)
+      end
+
+      it 'rejects nonpositive or noninteger intervals and malformed sections' do
+        [nil, false, '17', 0, -1, 0.25, Float::INFINITY, Float::NAN].each do |value|
+          social[section] = { decay_interval_seconds: value }
+          expect { actor.time }.to raise_error(ArgumentError, /#{section}.decay_interval_seconds/)
+        end
+        social[section] = false
+        expect { actor.time }.to raise_error(ArgumentError, /#{section}.decay_interval_seconds/)
+      end
+    end
   end
 
   it 'reads timer intervals from the correct section as settings change' do

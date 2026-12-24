@@ -64,6 +64,7 @@ module Legion
               decay_interval_seconds: 300, decay_rate: 0.005, reinforcement: 0.05, penalty: 0.15
             },
             attachment:      attachment_defaults,
+            joint_attention: { decay_interval_seconds: 120 }, mentalizing: { decay_interval_seconds: 300 }, mirror_system: { decay_interval_seconds: 120 },
             mirror:          {
               max_events: MIRROR_EVENT_CAPACITY, max_simulations: MIRROR_SIMULATION_CAPACITY, history_limit: 20,
               default_resonance: 0.5, simulation_confidence: 0.5, resonance_boost: 0.1, resonance_decay: 0.03,
