@@ -234,9 +234,22 @@ module Legion
                 claims = snapshot.fetch(:claims, [])
                 return unless valid_claims?(claims: claims)
                 return if @claims.any? && (claims.empty? || claims.last[:sequence] < @claims.last[:sequence])
+                return if conflicting_claims?(claims: claims)
 
                 claims.map do |row|
                   row.transform_values { |item| item.is_a?(String) ? item.dup.freeze : item }.freeze
+                end
+              end
+
+              def conflicting_claims?(claims:)
+                return false if @claims.empty?
+
+                by_id = @claims.to_h { |row| [row[:id], row] }
+                by_sequence = @claims.to_h { |row| [row[:sequence], row] }
+                claims.any? do |incoming|
+                  installed = by_id[incoming[:id]] || by_sequence[incoming[:sequence]]
+                  installed && (installed[:id] != incoming[:id] || installed[:sequence] != incoming[:sequence] ||
+                                installed[:digest] != incoming[:digest] || installed[:score] != incoming[:score])
                 end
               end
 
@@ -267,7 +280,10 @@ module Legion
                 observation = applied.slice(:advisory_id, :feedback_id, :conversation_id, :exchange_id, :response_id)
                                      .merge(identity: @identity, agent_id: @agent_id)
                 receipt = @receipts.match(observation: observation)
-                return unless receipt
+                unless receipt
+                  @receipts.drop(advisory_id: applied[:advisory_id])
+                  return
+                end
 
                 policy = Legion::Extensions::Agentic::Social.settings[:calibration]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.calibration!(policy: policy)

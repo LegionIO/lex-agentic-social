@@ -24,7 +24,7 @@ module Legion
                 result = eng.add_perspective(name: name, type: type, priorities: priorities,
                                              empathy: empathy, bias: bias, expertise_domains: expertise_domains)
                 if result.is_a?(Hash) && result[:error]
-                  log.warn("[perspective_shifting] action=#{__method__} reason=invalid_evidence")
+                  log.warn("[perspective_shifting] action=#{__method__} reason=#{result[:error]}")
                   return { success: false, error: result[:error] }
                 end
 
@@ -70,7 +70,7 @@ module Legion
                 eng    = engine || shifting_engine
                 result = eng.add_situation(content: content)
                 if result.is_a?(Hash) && result[:error]
-                  log.warn("[perspective_shifting] action=#{__method__} reason=invalid_evidence")
+                  log.warn("[perspective_shifting] action=#{__method__} reason=#{result[:error]}")
                   return { success: false, error: result[:error] }
                 end
 
@@ -108,7 +108,7 @@ module Legion
                   confidence:     confidence
                 )
                 if result.is_a?(Hash) && result[:error]
-                  log.warn("[perspective_shifting] action=#{__method__} reason=invalid_evidence")
+                  log.warn("[perspective_shifting] action=#{__method__} reason=#{result[:error]}")
                   return { success: false, error: result[:error] }
                 end
 
@@ -189,7 +189,7 @@ module Legion
                 eng    = engine || shifting_engine
                 result = eng.synthesize(situation_id: situation_id)
                 if result[:error]
-                  log.warn("[perspective_shifting] action=#{__method__} reason=invalid_evidence")
+                  log.warn("[perspective_shifting] action=#{__method__} reason=#{result[:error]}")
                   return { success: false, error: result[:error] }
                 end
 

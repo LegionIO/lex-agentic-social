@@ -274,4 +274,24 @@ RSpec.describe Legion::Extensions::Agentic::Social::PerspectiveShifting::Runners
       expect(result[:situation_count]).to eq(1)
     end
   end
+  describe 'rejection logging' do
+    it 'logs each engine rejection reason instead of invalid_evidence' do
+      logger = client.log
+      expect(logger).to receive(:warn).with(include('reason=invalid_type')).and_call_original
+      expect(logger).to receive(:warn).with(include('reason=too_many_situations')).and_call_original
+      expect(logger).to receive(:warn).with(include('reason=situation_not_found')).and_call_original
+      expect(logger).to receive(:warn).with(include('reason=perspective_not_found')).and_call_original
+      expect(logger).to receive(:warn).with(include('reason=insufficient_views')).and_call_original
+
+      client.add_perspective(name: 'Broken', type: :not_a_type)
+      full_engine = Legion::Extensions::Agentic::Social::PerspectiveShifting::Helpers::ShiftingEngine.new
+      Legion::Extensions::Agentic::Social::PerspectiveShifting::Helpers::Constants::MAX_SITUATIONS.times do |index|
+        full_engine.add_situation(content: "situation-#{index}")
+      end
+      client.add_situation(content: 'overflow', engine: full_engine)
+      client.generate_view(situation_id: 'nope', perspective_id: 'nope')
+      client.generate_view(situation_id: situation_id, perspective_id: 'nope')
+      client.synthesize(situation_id: situation_id)
+    end
+  end
 end

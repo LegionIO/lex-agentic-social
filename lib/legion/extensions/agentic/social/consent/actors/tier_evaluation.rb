@@ -12,8 +12,9 @@ module Legion
             class TierEvaluation < Legion::Extensions::Actors::Every
               # Keep the host's actor switch in addition to the operator's
               # explicit consent policy. Discovery must not open the store.
-              def self.enabled(...)
-                return false unless super
+              def self.enabled(value = :_unset, **)
+                return super(value) unless value == :_unset
+                return false unless super()
 
                 policy = Legion::Extensions::Agentic::Social.settings[:consent]
                 policy.is_a?(Hash) && policy[:evaluation_enabled].equal?(true)
@@ -28,8 +29,8 @@ module Legion
               end
 
               # An already scheduled timer can outlive a settings reload.
-              def skip_or_run(...)
-                return super if enabled?
+              def skip_or_run(**)
+                return super() if enabled?
 
                 log.debug('Consent evaluation skipped reason=disabled')
                 nil

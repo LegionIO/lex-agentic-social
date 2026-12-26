@@ -31,14 +31,13 @@ RSpec.describe Legion::Extensions::Agentic::Social::Initiative do
   end
 
   it 'distinguishes a valid clarification from unusable evidence in the decision log' do
-    logger = instance_spy(Legion::Logging::TaggedLogger)
-    allow(described_class).to receive(:log).and_return(logger)
+    logger = described_class.log
+    expect(logger).to receive(:debug).with(include('enabled=true history=0')).twice.and_call_original
+    expect(logger).to receive(:info).with(match(/eligible=true reason=confirm duration_ms=\d/)).and_call_original
+    expect(logger).to receive(:warn).with(include('eligible=false reason=invalid')).and_call_original
+    expect(logger).not_to receive(:info).with(include(candidate[:id])).and_call_original
     evaluate
     evaluate(hypothesis: candidate.merge(source: 'tool'))
-    expect(logger).to have_received(:debug).with(include('enabled=true history=0')).twice
-    expect(logger).to have_received(:info).with(match(/eligible=true reason=confirm duration_ms=\d/))
-    expect(logger).to have_received(:warn).with(include('eligible=false reason=invalid'))
-    expect(logger).not_to have_received(:info).with(include(candidate[:id]))
   end
 
   it 'requires explicit opt-in with valid agent and owner scope' do

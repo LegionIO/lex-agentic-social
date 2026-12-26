@@ -34,12 +34,12 @@ module Legion
 
                   result = subject.accept(snapshot: snapshot, event_id: event_id, channel_id: contact[:channel_id], direct_address: contact[:direct_address])
                   elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
-                  if result
+                  if result[:success]
                     log.info("[attachment] action=#{__method__} agents_updated=#{result[:agents_updated]} duration_ms=#{elapsed_ms.round(3)}")
                   else
-                    log.warn("[attachment] action=#{__method__} reason=invalid_snapshot duration_ms=#{elapsed_ms.round(3)}")
+                    log.warn("[attachment] action=#{__method__} reason=#{result[:reason]} duration_ms=#{elapsed_ms.round(3)}")
                   end
-                  return result || { success: false, agents_updated: 0, reason: :invalid_snapshot }
+                  return result
                 end
 
                 policy = Legion::Extensions::Agentic::Social.settings[:attachment]

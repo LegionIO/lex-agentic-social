@@ -15,13 +15,15 @@ module Legion
 
               def create_entrainment_pairing(agent_a:, agent_b:, domain:, **)
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+                known = engine.pairings_for(agent_id: agent_a).select { |pairing| pairing.domain == domain }
                 pairing = engine.create_pairing(agent_a: agent_a, agent_b: agent_b, domain: domain)
+                created = known.none? { |candidate| candidate.involves?(agent_b) }
                 log.debug '[cognitive_entrainment] pairing ' \
                           "#{agent_a}<->#{agent_b} domain=#{domain} id=#{pairing.id[0..7]}"
                 reply = { success: true, pairing_id: pairing.id, agent_a: agent_a,
-                  agent_b: agent_b, domain: domain, synchrony: pairing.synchrony }
+                  agent_b: agent_b, domain: domain, synchrony: pairing.synchrony, created: created }
                 elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
-                log.info("[entrainment] action=#{__method__} created=true duration_ms=#{elapsed_ms.round(3)}")
+                log.info("[entrainment] action=#{__method__} created=#{created} duration_ms=#{elapsed_ms.round(3)}")
                 reply
               end
 

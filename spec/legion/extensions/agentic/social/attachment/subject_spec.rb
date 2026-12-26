@@ -52,6 +52,24 @@ RSpec.describe Legion::Extensions::Agentic::Social::Attachment::Subject do
     end
   end
 
+  it 'distinguishes an invalid event digest from an invalid snapshot' do
+    expect(client.update_attachment(**binding_args, event_id: 'not-a-digest')).to include(
+      success: false, agents_updated: 0, reason: :invalid_event_id
+    )
+    corrupted = snapshot.merge(model: snapshot[:model].merge(attachment_strength: Float::NAN))
+    expect(client.update_attachment(**binding_args, snapshot: corrupted, event_id: event_id)).to include(
+      success: false, agents_updated: 0, reason: :invalid_snapshot
+    )
+  end
+
+  it 'raises the attachment validation error on a zero saturation restore' do
+    Legion::Settings.with_overlay(extensions: { agentic: { social: { attachment: { frequency_saturation: 0 } } } }) do
+      expect do
+        client.update_attachment(**binding_args, snapshot: snapshot, event_id: Digest::SHA256.hexdigest('another input'))
+      end.to raise_error(ArgumentError, /frequency_saturation/)
+    end
+  end
+
   it 'requires enough matching elapsed intervals and honors the active gap multiplier' do
     now = Time.utc(2026, 12, 22)
     pattern = { success: true, sample_count: 4, intervals: [50, 100, 150], last_event_id: event_id, last_contact_at: now - 201 }

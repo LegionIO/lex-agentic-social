@@ -61,11 +61,12 @@ module Legion
               def leave_group(group_id:, **)
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
                 log.debug("[social] action=#{__method__} operation=leave")
-                social_graph.leave_group(group_id)
+                removed = social_graph.leave_group(group_id)
+                left = !removed.nil?
                 log.info "[social] left group=#{group_id}"
-                reply = { success: true, group_id: group_id }
+                reply = { success: true, group_id: group_id, left: left }
                 elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
-                log.info("[social] action=#{__method__} left=true duration_ms=#{elapsed_ms.round(3)}")
+                log.info("[social] action=#{__method__} left=#{left} duration_ms=#{elapsed_ms.round(3)}")
                 reply
               end
 

@@ -107,7 +107,7 @@ RSpec.describe 'Social deployment settings' do
   it 'limits groups and reciprocity and applies reputation and cohesion settings to real signals' do
     social[:social_graph] = {
       max_groups: 1, reciprocity_window: 1, initial_reputation: 0, initial_cohesion: 0.8,
-      reputation_alpha: 1, violation_penalty: 0, partner_signal: 0.9, mesh_peer_weight: 0.2,
+      reputation_alpha: 1, violation_penalty: 0, mesh_peer_weight: 0.2,
       reputation_weights: { reliability: 0.5, competence: 0 },
       standing_thresholds: { respected: 0.45 }, cohesion_thresholds: { tight: 0.6 }
     }

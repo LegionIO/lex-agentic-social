@@ -42,8 +42,11 @@ RSpec.describe Legion::Extensions::Agentic::Social::Social::Runners::Social do
       host.leave_group(group_id: :alpha)
       expect(graph.groups).not_to have_key(:alpha)
     end
+    it 'reports whether the group was removed while keeping leave idempotent' do
+      expect(host.leave_group(group_id: :alpha)).to include(success: true, left: true)
+      expect(host.leave_group(group_id: :alpha)).to include(success: true, left: false)
+    end
   end
-
   describe '#update_reputation' do
     it 'returns success for valid dimension' do
       result = host.update_reputation(agent_id: :a1, dimension: :reliability, signal: 0.8)

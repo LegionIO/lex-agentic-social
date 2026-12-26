@@ -262,6 +262,31 @@ RSpec.describe Legion::Extensions::Agentic::Social::Calibration::Helpers::Calibr
         expect(restored.weights).to eq(store.weights)
       end
 
+      it 'does not reserve a rejected receipt for a corrected retry' do
+        expect(store.apply_claimed_feedback(**claim)).to include(success: true, replayed: false)
+        applied = receipt.merge(advisory_id: 'second', exchange_id: 'next', response_id: 'second-reply',
+                                status: 'claimed', feedback_id: 'feedback-marker')
+        rejected = claim.merge(receipt_id: 'b' * 64, sequence: 4, applied: applied)
+        expect(store.apply_claimed_feedback(**rejected)).to include(success: false, reason: :unmatched_claim)
+
+        corrected = rejected.merge(receipt_id: 'c' * 64, sequence: 5,
+                                   applied: applied.merge(feedback_id: 'feedback-corrected'))
+        expect(store.apply_claimed_feedback(**corrected)).to include(success: true, replayed: false)
+        expect(store.apply_claimed_feedback(**corrected)).to include(success: true, replayed: true)
+      end
+
+      it 'rejects a restored marker that contradicts an installed replay result' do
+        original = store.apply_claimed_feedback(**claim)
+        expect(original).to include(success: true, replayed: false)
+        rival = described_class.new(**scope)
+        expect(rival.apply_claimed_feedback(**claim, feedback: :negative)).to include(success: true, replayed: false)
+        snapshot = Legion::JSON.load(rival.to_apollo_entries.first[:content])
+
+        expect(store.restore!(snapshot: snapshot)).to be(false)
+        expect(store.apply_claimed_feedback(**claim)).to eq(original.merge(replayed: true))
+        expect(store.weights).not_to eq(rival.weights)
+      end
+
       it 'rejects malformed markers, an invalid delivery or a contradictory scope without changing weights' do
         [claim.merge(feedback: :neutral), claim.merge(receipt_id: 'raw'), claim.merge(sequence: 0),
          claim.merge(applied: claim[:applied].merge(identity: 'other')), claim.merge(applied: claim[:applied].merge(delivery_status: 'failed')),
@@ -288,15 +313,14 @@ RSpec.describe Legion::Extensions::Agentic::Social::Calibration::Helpers::Calibr
 
       it 'reports a new credit separately from replay and conflicting evidence' do
         client = Legion::Extensions::Agentic::Social::Calibration::Client.new
-        logger = instance_spy(Legion::Logging::TaggedLogger)
-        allow(client).to receive(:log).and_return(logger)
+        logger = client.log
+        expect(logger).to receive(:info).with(include('accepted=true replayed=false duration_ms=')).once.and_call_original
+        expect(logger).to receive(:info).with(include('accepted=true replayed=true duration_ms=')).once.and_call_original
+        expect(logger).to receive(:warn).with(include('reason=receipt_conflict')).and_call_original
+        expect(logger).not_to receive(:info).with(include(claim[:receipt_id])).and_call_original
         2.times { client.apply_claimed_feedback(**scope, **claim) }
         conflict = client.apply_claimed_feedback(**scope, **claim, feedback: :negative)
         expect(conflict).to include(success: false, reason: :receipt_conflict)
-        expect(logger).to have_received(:info).with(include('accepted=true replayed=false duration_ms=')).once
-        expect(logger).to have_received(:info).with(include('accepted=true replayed=true duration_ms=')).once
-        expect(logger).to have_received(:warn).with(include('reason=receipt_conflict'))
-        expect(logger).not_to have_received(:info).with(include(claim[:receipt_id]))
       end
     end
 

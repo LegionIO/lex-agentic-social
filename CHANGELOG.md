@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.6] - 2026-12-26
+
+### Fixed
+- Keep caller context out of consent actor switch and tick hooks.
+- Release rejected calibration receipts and refuse contradictory replay restores.
+- Distinguish invalid attachment event IDs, validate scoped attachment policy reads and report actual pairing/group outcomes.
+- Preserve engine-specific perspective rejection reasons in logs.
+
 ## [0.2.5] - 2026-12-24
 
 ### Added

@@ -3,6 +3,7 @@
 require 'digest/sha2'
 require 'legion/json'
 require 'legion/logging'
+require 'legion/extensions/agentic/social/helpers/settings_validation'
 require 'legion/extensions/agentic/social/attachment/helpers/attachment_model'
 
 module Legion
@@ -75,17 +76,18 @@ module Legion
             end
 
             def accept(snapshot:, event_id:, channel_id:, direct_address:, **)
-              return unless self.class.digest?(value: event_id)
+              return { success: false, agents_updated: 0, reason: :invalid_event_id } unless self.class.digest?(value: event_id)
 
               model = if snapshot.nil?
                         Legion::Extensions::Agentic::Social::Attachment::Helpers::AttachmentModel.new(agent_id: @identity)
                       else
                         restore(snapshot: snapshot)
                       end
-              return unless model
+              return { success: false, agents_updated: 0, reason: :invalid_snapshot } unless model
               return { success: true, agents_updated: 0, snapshot: snapshot } if snapshot && snapshot[:last_event] == event_id
 
               policy = Legion::Extensions::Agentic::Social.settings[:attachment]
+              Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.attachment!(policy: policy)
               saturation = policy[:frequency_saturation]
               frequency = [model.interaction_count + 1, saturation].min.fdiv(saturation)
               channel = Digest::SHA256.hexdigest(channel_id.to_s) unless channel_id.to_s.strip.empty?
