@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/agentic/social/helpers/settings_validation'
+require 'legion/logging'
 
 module Legion
   module Extensions
@@ -9,6 +10,8 @@ module Legion
         module Calibration
           module Helpers
             module Constants
+              extend Legion::Logging::Helper
+
               ADVISORY_TYPES = %i[
                 tone_adjustment
                 verbosity_adjustment
@@ -38,7 +41,9 @@ module Legion
               def suppress?(score:, **)
                 policy = Legion::Extensions::Agentic::Social.settings[:calibration]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.calibration!(policy: policy)
-                score < policy[:suppression_threshold]
+                suppressed = score < policy[:suppression_threshold]
+                log.debug("Calibration decision suppressed=#{suppressed} threshold=#{policy[:suppression_threshold]}")
+                suppressed
               end
             end
           end

@@ -22,22 +22,46 @@ module Legion
               module_function
 
               def suggest_resolution(description:, severity:, exchanges:, **)
-                return unless llm_connected?
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+                unless llm_connected?
+                  log.debug("[conflict] inference skipped action=#{__method__} reason=unavailable")
+                  return
+                end
+                log.debug("[conflict] inference action=#{__method__} tools=false")
 
                 prompt = build_suggest_resolution_prompt(description: description, severity: severity, exchanges: exchanges)
+                log.unknown("action=gaia_llm_call source=lex-agentic-social operation=#{__method__} api=chat " \
+                            "input_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize} exchange_count=#{exchanges.size}")
                 response = llm_chat(
                   message: prompt, system: SYSTEM_PROMPT,
                   caller: { extension: 'lex-agentic-social', mode: :conflict },
                   debate: false, tools: [], tool_choice: { mode: :none }
                 )
-                parse_suggest_resolution_response(text: response.message[:content])
+                unless completed?(response: response)
+                  log.warn("[conflict] inference action=#{__method__} reason=incomplete_response")
+                  return
+                end
+
+                result = parse_suggest_resolution_response(text: response.message[:content])
+                duration = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                if result
+                  log.info("[conflict] inference action=#{__method__} result=parsed duration_ms=#{duration.round(3)}")
+                else
+                  log.warn("[conflict] inference action=#{__method__} reason=invalid_output duration_ms=#{duration.round(3)}")
+                end
+                result
               rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
                 handle_exception(e, level: :warn, operation: :suggest_resolution)
                 nil
               end
 
               def analyze_stale_conflict(description:, severity:, age_hours:, exchange_count:, **)
-                return unless llm_connected?
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+                unless llm_connected?
+                  log.debug("[conflict] inference skipped action=#{__method__} reason=unavailable")
+                  return
+                end
+                log.debug("[conflict] inference action=#{__method__} tools=false")
 
                 prompt = build_analyze_stale_conflict_prompt(
                   description:    description,
@@ -45,16 +69,37 @@ module Legion
                   age_hours:      age_hours,
                   exchange_count: exchange_count
                 )
+                log.unknown("action=gaia_llm_call source=lex-agentic-social operation=#{__method__} api=chat " \
+                            "input_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize} exchange_count=#{exchange_count}")
                 response = llm_chat(
                   message: prompt, system: SYSTEM_PROMPT,
                   caller: { extension: 'lex-agentic-social', mode: :conflict },
                   debate: false, tools: [], tool_choice: { mode: :none }
                 )
-                parse_analyze_stale_conflict_response(text: response.message[:content])
+                unless completed?(response: response)
+                  log.warn("[conflict] inference action=#{__method__} reason=incomplete_response")
+                  return
+                end
+
+                result = parse_analyze_stale_conflict_response(text: response.message[:content])
+                duration = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                if result
+                  log.info("[conflict] inference action=#{__method__} result=parsed duration_ms=#{duration.round(3)}")
+                else
+                  log.warn("[conflict] inference action=#{__method__} reason=invalid_output duration_ms=#{duration.round(3)}")
+                end
+                result
               rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
                 handle_exception(e, level: :warn, operation: :analyze_stale_conflict)
                 nil
               end
+
+              def completed?(response:, **)
+                response.is_a?(Legion::LLM::Inference::Response) && response.tools == [] &&
+                  response.stop.is_a?(Hash) && %i[end_turn stop_sequence].include?(response.stop[:reason]) &&
+                  response.message.is_a?(Hash) && response.message[:role] == :assistant
+              end
+              private_class_method :completed?
 
               def build_suggest_resolution_prompt(description:, severity:, exchanges:)
                 exchange_lines = exchanges.map { |e| "[#{e[:speaker]}]: #{e[:message]}" }.join("\n")
@@ -77,7 +122,7 @@ module Legion
               private_class_method :build_suggest_resolution_prompt
 
               def parse_suggest_resolution_response(text:, **)
-                return unless text.is_a?(String)
+                return unless text.is_a?(String) && text.valid_encoding?
 
                 outcome_match = text.match(/OUTCOME:\s*(resolved|deferred|escalated)/i)
                 notes_match   = text.match(/NOTES:\s*(.+)/im)
@@ -108,7 +153,7 @@ module Legion
               private_class_method :build_analyze_stale_conflict_prompt
 
               def parse_analyze_stale_conflict_response(text:, **)
-                return unless text.is_a?(String)
+                return unless text.is_a?(String) && text.valid_encoding?
 
                 rec_match      = text.match(/RECOMMENDATION:\s*(escalate|retry|close)/i)
                 analysis_match = text.match(/ANALYSIS:\s*(.+)/im)

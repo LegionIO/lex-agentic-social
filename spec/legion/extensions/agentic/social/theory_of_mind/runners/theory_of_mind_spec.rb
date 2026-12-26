@@ -254,7 +254,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::TheoryOfMind::Runners::Theor
       expect(model.beliefs[:communication]).not_to be_nil
     end
 
-    it 'records engagement intent from direct_address observations' do
+    it 'keeps intent unknown even on direct contact' do
       obs = [
         { identity: 'alice', bond_role: :known, channel: :cli,
           content_type: :text, content_length: 30, direct_address: true, timestamp: Time.now.utc }
@@ -262,7 +262,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::TheoryOfMind::Runners::Theor
       host.update_theory_of_mind(tick_results: {}, human_observations: obs)
       model = mental_tracker.agent_models['alice']
       intention = model.intentions.find { |i| i[:action] == :engage }
-      expect(intention).not_to be_nil
+      expect(intention).to be_nil
     end
 
     it 'keeps a prediction pending across ordinary human contact without treating channel use as a preference' do

@@ -24,6 +24,31 @@ RSpec.describe Legion::Extensions::Agentic::Social::Calibration do
       end
     end
 
+    it 'reports usefulness once from the same direct match and preserves its classification' do
+      {
+        positive: ['Helpful.', 'That was very helpful.', 'Thanks, helpful answer!'],
+        negative: ['Unhelpful.', 'That was not helpful.', "That didn't help."]
+      }.each do |expected, replies|
+        replies.each do |content|
+          scopes = []
+          decision = described_class.feedback(content:) { |scope| scopes << scope }
+          expect(decision).to eq(expected)
+          expect(scopes).to eq([:usefulness])
+        end
+      end
+    end
+
+    it 'does not infer usefulness from courtesy, generic success, unrelated judgments or untrusted metadata' do
+      replies = ['Thanks for your help.', 'That worked.', 'Great!', 'That was wrong.',
+                 'Correction: use Markdown.', 'No, lead with helpful links.', 'Helpful?']
+      replies.each do |content|
+        expect { |block| described_class.feedback(content:, scope: :usefulness, &block) }.not_to yield_control
+      end
+      [{ quoted: true }, { replay: true }, { role: :assistant }, { source: 'tool' }].each do |metadata|
+        expect { |block| described_class.feedback(content: 'That was helpful.', **metadata, &block) }.not_to yield_control
+      end
+    end
+
     it 'rejects invalid encodings, oversized and structured input' do
       invalid = [nil, { content: 'perfect' }, ['thanks'], "thanks#{' ' * 512}",
                  "thanks\xFF".b.force_encoding('UTF-8'), 'perfect'.encode('UTF-16')]

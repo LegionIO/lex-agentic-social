@@ -55,7 +55,8 @@ module Legion
             conflict:        { stale_timeout_seconds: 86_400, stale_check_interval_seconds: 3600 },
             moral_reasoning: moral_reasoning_defaults,
             consent:         {
-              evaluation_interval_seconds: 3600, min_actions: 10, promotion_threshold: 0.8, demotion_threshold: 0.5,
+              evaluation_enabled: false, evaluation_interval_seconds: 3600, min_actions: 10,
+              promotion_threshold: 0.8, demotion_threshold: 0.5,
               cooldown_seconds: 86_400, approval_timeout_seconds: APPROVAL_TIMEOUT_CEILING, history_limit: CONSENT_HISTORY_CAPACITY
             },
             trust:           {
@@ -63,6 +64,7 @@ module Legion
               decay_interval_seconds: 300, decay_rate: 0.005, reinforcement: 0.05, penalty: 0.15
             },
             attachment:      attachment_defaults,
+            joint_attention: { decay_interval_seconds: 120 }, mentalizing: { decay_interval_seconds: 300 }, mirror_system: { decay_interval_seconds: 120 },
             mirror:          {
               max_events: MIRROR_EVENT_CAPACITY, max_simulations: MIRROR_SIMULATION_CAPACITY, history_limit: 20,
               default_resonance: 0.5, simulation_confidence: 0.5, resonance_boost: 0.1, resonance_decay: 0.03,
@@ -77,7 +79,7 @@ module Legion
             social_graph:    {
               max_groups: GROUP_CAPACITY, reciprocity_window: RECIPROCITY_CAPACITY,
               initial_reputation: 0.5, initial_cohesion: 0.5, reputation_alpha: 0.1, violation_penalty: 0.1,
-              partner_signal: 0.8, peer_signal: 0.5, mesh_peer_weight: 0.1,
+              mesh_peer_weight: 0.1,
               reputation_weights: { reliability: 0.25, competence: 0.25, benevolence: 0.2, integrity: 0.15, influence: 0.15 },
               standing_thresholds: { exemplary: 0.8, respected: 0.6, neutral: 0.4, marginal: 0.2 },
               cohesion_thresholds: { tight: 0.7, moderate: 0.5, loose: 0.3 }

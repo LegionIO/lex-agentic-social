@@ -21,6 +21,18 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Runners::Mor
       expect(result[:score]).to be_a(Float)
     end
 
+    it 'retains the mechanical score without using a truncated evaluation' do
+      allow(Legion::LLM).to receive(:started?).and_return(true)
+      response = Legion::LLM::Inference::Response.build(
+        request_id: 'request', conversation_id: 'thread', stop: { reason: :max_tokens },
+        message: { role: :assistant, content: "REASONING: Model suggestion.\nIMPACT: care=0.5" }
+      )
+      expect(Legion::LLM).to receive(:chat).once.and_return(response)
+      result = client.evaluate_moral_action(action: 'help_stranger', affected_foundations: %i[care fairness])
+      expect(result).to include(success: true, source: :mechanical, score: a_kind_of(Float))
+      expect(result).not_to have_key(:reasoning)
+    end
+
     it 'accepts a domain parameter' do
       result = client.evaluate_moral_action(
         action:               'whistleblow',
@@ -137,7 +149,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Runners::Mor
     it 'keeps the caller choice even when an inference recommends a different option' do
       allow(Legion::LLM).to receive(:started?).and_return(true)
       response = Legion::LLM::Inference::Response.build(
-        request_id: 'request', conversation_id: 'thread',
+        request_id: 'request', conversation_id: 'thread', stop: { reason: :end_turn },
         message: { role: :assistant, content: "CHOSEN: opt_b\nCONFIDENCE: 0.8\nREASONING: Model suggestion." }
       )
       expect(Legion::LLM).to receive(:chat).once.and_return(response)
@@ -146,10 +158,22 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Runners::Mor
       expect(result[:dilemma]).to include(chosen_option: 'opt_a', resolved: true, reasoning: 'manual')
     end
 
+    it 'keeps caller reasoning when a filtered answer names the same option' do
+      allow(Legion::LLM).to receive(:started?).and_return(true)
+      response = Legion::LLM::Inference::Response.build(
+        request_id: 'request', conversation_id: 'thread', stop: { reason: :content_filter },
+        message: { role: :assistant, content: "CHOSEN: opt_a\nCONFIDENCE: 0.8\nREASONING: Model suggestion." }
+      )
+      expect(Legion::LLM).to receive(:chat).once.and_return(response)
+      result = client.resolve_moral_dilemma(dilemma_id: dilemma_id, option_id: 'opt_a', reasoning: 'manual', framework: :care)
+      expect(result).not_to have_key(:llm_chosen)
+      expect(result[:dilemma]).to include(chosen_option: 'opt_a', resolved: true, reasoning: 'manual')
+    end
+
     it 'declines an advisory for an option outside the original dilemma' do
       allow(Legion::LLM).to receive(:started?).and_return(true)
       response = Legion::LLM::Inference::Response.build(
-        request_id: 'request', conversation_id: 'thread',
+        request_id: 'request', conversation_id: 'thread', stop: { reason: :end_turn },
         message: { role: :assistant, content: "CHOSEN: invented\nCONFIDENCE: 0.8\nREASONING: Invalid suggestion." }
       )
       expect(Legion::LLM).to receive(:chat).once.and_return(response)
@@ -160,6 +184,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Runners::Mor
 
     it 'does not send an invalid choice to inference' do
       allow(Legion::LLM).to receive(:started?).and_return(true)
+      expect(Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::LlmEnhancer.log).not_to receive(:unknown)
       expect(Legion::LLM).not_to receive(:chat)
       result = client.resolve_moral_dilemma(dilemma_id: dilemma_id, option_id: 'not-an-option', reasoning: 'manual', framework: :care)
       expect(result).to eq(success: false, reason: :invalid_option)

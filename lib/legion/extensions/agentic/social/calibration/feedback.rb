@@ -1,12 +1,15 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/agentic/social/helpers/settings_validation'
+require 'legion/logging'
 
 module Legion
   module Extensions
     module Agentic
       module Social
         module Calibration
+          extend Legion::Logging::Helper
+
           # Classify only a short, direct human reply. A match describes the
           # reply's intent. Ownership, correlation and permission are separate.
           module Feedback
@@ -15,20 +18,20 @@ module Legion
               /\A(?:perfect[,! ]+don't change anything|don't change anything[,! ]+perfect)\z/,
               /\A(?:thanks|thank you)(?: (?:so much|for (?:this|that|your help)))?\z/,
               /\A (?:(?:yes|thanks|thank\ you)[,\ ]+)?
-                   (?:perfect|exactly|great|nice|good|helpful|correct|spot\ on)
+                   (?:perfect|exactly|great|nice|good|(?<usefulness>helpful)|correct|spot\ on)
                    (?:\ (?:answer|work|job|response|thanks|right|what\ i\ (?:needed|wanted|asked\ for)))? \z/x,
               /\A (?:that|this|it)(?:'s|\ is|\ was)\ (?:very\ |really\ )?
-                   (?:helpful|great|good|perfect|correct|right|exactly\ what\ i\ (?:needed|wanted|asked\ for)) \z/x,
+                   (?:(?<usefulness>helpful)|great|good|perfect|correct|right|exactly\ what\ i\ (?:needed|wanted|asked\ for)) \z/x,
               /\A(?:that worked|you got it right|you nailed it|i like (?:this|that)(?: answer| response)?|👍)\z/
             ].freeze
             NEGATIVE = [
               /\A (?:(?:no|thanks,?\ but)[,\ ]+)? (?:(?:this|that|it)(?:'s|\ is|\ was)\ )?
-                   (?:wrong|incorrect|unhelpful|not\ (?:helpful|right|correct))
+                   (?:wrong|incorrect|(?<usefulness>unhelpful|not\ helpful)|not\ (?:right|correct))
                    (?:\ (?:answer|response))?(?:,?\ stop)? \z/x,
               /\A(?:no[, ]+)?(?:(?:this|that)(?:'s| is| was) )?not what i (?:asked for|wanted|needed)\z/,
               /\A(?:i )?(?:didn't|did not) ask for (?:this|that)\z/,
               /\A(?:wrong|incorrect)(?: answer)?,? but thanks\z/,
-              /\A(?:bad answer|that didn't help|i dislike this answer|👎)\z/
+              /\A(?:bad answer|(?<usefulness>that didn't help)|i dislike this answer|👎)\z/
             ].freeze
             CORRECTION = [
               /\A (?:no|actually|instead|correction)[,:]\ *(?:please\ )?
@@ -48,7 +51,7 @@ module Legion
                 %w[text text/plain input_text].include?(content_type.to_s) && !indirect?(metadata: metadata)
             end
 
-            def classify(content:, **metadata)
+            def classify(content:, **metadata, &)
               return :neutral unless direct_turn?(**metadata)
 
               policy = Legion::Extensions::Agentic::Social.settings[:calibration]
@@ -60,11 +63,23 @@ module Legion
 
               return :neutral if policy[:ignored_phrases].any? { |phrase| normalize(content: phrase) == text }
 
-              return :negative if NEGATIVE.any? { |pattern| pattern.match?(text) }
-              return :positive if POSITIVE.any? { |pattern| pattern.match?(text) }
+              return :negative if judgment?(patterns: NEGATIVE, text:, &)
+              return :positive if judgment?(patterns: POSITIVE, text:, &)
               return :correction if CORRECTION.any? { |pattern| pattern.match?(text) }
 
               :neutral
+            end
+
+            # A general acknowledgment and a usefulness judgment may have
+            # the same polarity. Report only the scope of the matched branch.
+            def judgment?(patterns:, text:, **)
+              patterns.any? do |pattern|
+                match = pattern.match(text)
+                next false unless match
+
+                yield :usefulness if block_given? && match.named_captures['usefulness']
+                true
+              end
             end
 
             def indirect?(metadata:, **)
@@ -80,13 +95,18 @@ module Legion
               content.is_a?(String) && content.bytesize <= limit && content.valid_encoding? &&
                 [Encoding::UTF_8, Encoding::US_ASCII].include?(content.encoding)
             end
-            private_class_method :indirect?, :normalize, :valid_text?
+            private_class_method :judgment?, :indirect?, :normalize, :valid_text?
           end
 
-          def self.feedback(content: nil, source_type: :human_direct, content_type: :text, **metadata)
-            Legion::Extensions::Agentic::Social::Calibration::Feedback.classify(
-              content: content, source_type: source_type, content_type: content_type, **metadata
+          def self.feedback(content: nil, source_type: :human_direct, content_type: :text, **metadata, &)
+            started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+            log.debug("Feedback classification text=#{content.is_a?(String)}")
+            decision = Legion::Extensions::Agentic::Social::Calibration::Feedback.classify(
+              content: content, source_type: source_type, content_type: content_type, **metadata, &
             )
+            elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+            log.info("Feedback classified decision=#{decision} duration_ms=#{elapsed_ms.round(3)}")
+            decision
           end
         end
       end

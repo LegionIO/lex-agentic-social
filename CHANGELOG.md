@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.2.6] - 2026-12-26
+
+### Fixed
+- Keep caller context out of consent actor switch and tick hooks.
+- Release rejected calibration receipts and refuse contradictory replay restores.
+- Distinguish invalid attachment event IDs, validate scoped attachment policy reads and report actual pairing/group outcomes.
+- Preserve engine-specific perspective rejection reasons in logs.
+
+## [0.2.5] - 2026-12-24
+
+### Added
+- Let callers distinguish a direct usefulness judgment from a general acknowledgment during feedback classification. The optional block receives only the scope. The existing return values and input checks stay the same.
+
+## [0.2.4] - 2026-12-22
+
+### Added
+- Configure Joint Attention, Mentalizing and Mirror System decay independently with positive whole seconds. Preserve existing intervals and keep Mirror resonance separate.
+- Emit one native `log.unknown` marker immediately before each Conflict or Moral Reasoning chat call. Include the operation, prompt and system byte counts, and the relevant item count. Skipped calls emit no marker.
+- Report social decisions, timer intervals, runner outcomes and elapsed milliseconds through Legion logging. Distinguish new feedback from replay, invalid evidence and incomplete inference.
+- Accept a verified counterpart and an installation as distinct inputs. Rebuild each attachment from its relationship and project snapshot without updating shared runner state.
+- Compare the latest confirmed contact against that scope's observed intervals. Missing, stale and insufficient evidence cannot establish an unusual gap.
+- Ask whether to consult an already authorized reference for a supported open need, subject to the existing clarification controls. The answer cannot grant access.
+
+### Fixed
+- Disable scheduled consent tier evaluation by default. A timer requires `consent.evaluation_enabled` set to `true` at startup and at each tick. Explicit evaluation and approval rules stay unchanged.
+- Ignore incomplete, filtered, failed and tool-bearing answers in conflict and moral reasoning. Keep the caller's decision, local stale notice and mechanical evaluation when inference cannot supply a completed assistant answer.
+- Preserve the score for a claimed delivery when a human reply is retried after interruption. A bounded replay marker, weights and history travel in the same private snapshot. A conflicting or stale claim cannot change weights.
+- Separate human choices, verified task checks and contact counts. A conversation alone cannot raise reliability or create a reciprocal exchange or a presumed intention. Retire the role-based `partner_signal` and `peer_signal` settings.
+
 ## [0.2.3] - 2026-12-22
 
 ### Fixed

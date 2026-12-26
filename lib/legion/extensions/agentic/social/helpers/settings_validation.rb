@@ -156,8 +156,7 @@ module Legion
               count!(values: policy, key: :max_groups, maximum: Legion::Extensions::Agentic::Social::GROUP_CAPACITY)
               count!(values: policy, key: :reciprocity_window, maximum: Legion::Extensions::Agentic::Social::RECIPROCITY_CAPACITY)
               fractions!(values: policy,
-                         keys:   %i[initial_reputation initial_cohesion reputation_alpha violation_penalty partner_signal peer_signal
-                                    mesh_peer_weight])
+                         keys:   %i[initial_reputation initial_cohesion reputation_alpha violation_penalty mesh_peer_weight])
               weights!(values: policy[:reputation_weights], keys: %i[reliability competence benevolence integrity influence])
               descending!(values: policy[:standing_thresholds], keys: %i[exemplary respected neutral marginal])
               descending!(values: policy[:cohesion_thresholds], keys: %i[tight moderate loose])

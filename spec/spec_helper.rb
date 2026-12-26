@@ -26,6 +26,21 @@ module Legion
     module Actors
       class Every
         include Helpers::Lex
+
+        # Model the host DSL accessor: a no-argument read returns the stored
+        # switch and a positional write stores it, so a spec can prove an
+        # override never forwards context into the setter.
+        def self.enabled(val = :_unset)
+          if val == :_unset
+            instance_variable_defined?(:@enabled) ? instance_variable_get(:@enabled) : true
+          else
+            instance_variable_set(:@enabled, val)
+            val
+          end
+        end
+
+        def enabled? = self.class.enabled
+        def skip_or_run = yield
       end
 
       class Once

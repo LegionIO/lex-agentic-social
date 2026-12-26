@@ -23,34 +23,79 @@ module Legion
               module_function
 
               def evaluate_action(action:, description:, foundations:, **)
-                return unless llm_connected?
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+                unless llm_connected?
+                  log.debug("[moral_reasoning] inference skipped action=#{__method__} reason=unavailable")
+                  return
+                end
+                log.debug("[moral_reasoning] inference action=#{__method__} tools=false")
 
                 prompt = build_evaluate_action_prompt(action: action, description: description, foundations: foundations)
+                log.unknown("action=gaia_llm_call source=lex-agentic-social operation=#{__method__} api=chat " \
+                            "input_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize} foundation_count=#{foundations.size}")
                 response = llm_chat(
                   message: prompt, system: SYSTEM_PROMPT,
                   caller: { extension: 'lex-agentic-social', mode: :moral_reasoning },
                   debate: false, tools: [], tool_choice: { mode: :none }
                 )
-                parse_evaluate_action_response(text: response.message[:content])
+                unless completed?(response: response)
+                  log.warn("[moral_reasoning] inference action=#{__method__} reason=incomplete_response")
+                  return
+                end
+
+                result = parse_evaluate_action_response(text: response.message[:content])
+                duration = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                if result
+                  log.info("[moral_reasoning] inference action=#{__method__} result=parsed duration_ms=#{duration.round(3)}")
+                else
+                  log.warn("[moral_reasoning] inference action=#{__method__} reason=invalid_output duration_ms=#{duration.round(3)}")
+                end
+                result
               rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
                 handle_exception(e, level: :warn, operation: :evaluate_action)
                 nil
               end
 
               def resolve_dilemma(dilemma_description:, options:, framework:, **)
-                return unless llm_connected?
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+                unless llm_connected?
+                  log.debug("[moral_reasoning] inference skipped action=#{__method__} reason=unavailable")
+                  return
+                end
+                log.debug("[moral_reasoning] inference action=#{__method__} tools=false")
 
                 prompt = build_resolve_dilemma_prompt(dilemma_description: dilemma_description, options: options, framework: framework)
+                log.unknown("action=gaia_llm_call source=lex-agentic-social operation=#{__method__} api=chat " \
+                            "input_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize} option_count=#{options.size}")
                 response = llm_chat(
                   message: prompt, system: SYSTEM_PROMPT,
                   caller: { extension: 'lex-agentic-social', mode: :moral_reasoning },
                   debate: false, tools: [], tool_choice: { mode: :none }
                 )
-                parse_resolve_dilemma_response(text: response.message[:content], options: options)
+                unless completed?(response: response)
+                  log.warn("[moral_reasoning] inference action=#{__method__} reason=incomplete_response")
+                  return
+                end
+
+                result = parse_resolve_dilemma_response(text: response.message[:content], options: options)
+                duration = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                if result
+                  log.info("[moral_reasoning] inference action=#{__method__} result=parsed duration_ms=#{duration.round(3)}")
+                else
+                  log.warn("[moral_reasoning] inference action=#{__method__} reason=invalid_output duration_ms=#{duration.round(3)}")
+                end
+                result
               rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
                 handle_exception(e, level: :warn, operation: :resolve_dilemma)
                 nil
               end
+
+              def completed?(response:, **)
+                response.is_a?(Legion::LLM::Inference::Response) && response.tools == [] &&
+                  response.stop.is_a?(Hash) && %i[end_turn stop_sequence].include?(response.stop[:reason]) &&
+                  response.message.is_a?(Hash) && response.message[:role] == :assistant
+              end
+              private_class_method :completed?
 
               def build_evaluate_action_prompt(action:, description:, foundations:)
                 foundation_lines = foundations.map { |name, strength| "  #{name}: #{strength.round(3)}" }.join("\n")
@@ -75,7 +120,7 @@ module Legion
               private_class_method :build_evaluate_action_prompt
 
               def parse_evaluate_action_response(text:, **)
-                return unless text.is_a?(String)
+                return unless text.is_a?(String) && text.valid_encoding?
 
                 reasoning_match = text.match(/REASONING:\s*(.+?)(?=\nIMPACT:|\z)/im)
                 impact_match    = text.match(/IMPACT:\s*(.+)/i)
@@ -124,7 +169,7 @@ module Legion
               private_class_method :build_resolve_dilemma_prompt
 
               def parse_resolve_dilemma_response(text:, options:, **)
-                return unless text.is_a?(String)
+                return unless text.is_a?(String) && text.valid_encoding?
 
                 chosen_match     = text.match(/CHOSEN:\s*(.+)/i)
                 confidence_match = text.match(/CONFIDENCE:[ \t]*(.+)/i)

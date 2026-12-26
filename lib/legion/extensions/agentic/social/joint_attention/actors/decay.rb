@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/actors/every'
+require 'legion/extensions/agentic/social/settings'
 
 module Legion
   module Extensions
@@ -18,7 +19,12 @@ module Legion
               end
 
               def time
-                120
+                policy = Legion::Extensions::Agentic::Social.settings[:joint_attention]
+                seconds = policy[:decay_interval_seconds] if policy.is_a?(Hash)
+                raise ArgumentError, 'joint_attention.decay_interval_seconds must be a positive integer' unless seconds.is_a?(Integer) && seconds.positive?
+
+                log.debug("Timer function=#{runner_function} interval_seconds=#{seconds}")
+                seconds
               end
 
               def run_now?
