@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.7] - 2026-12-27
+
+### Changed
+- Test the same updated LLM and MCP companion revisions in CI and dependency audit. The LLM companion uses bounded PDF extraction without the pdf-reader dependency.
+
 ## [0.2.6] - 2026-12-26
 
 ### Fixed
