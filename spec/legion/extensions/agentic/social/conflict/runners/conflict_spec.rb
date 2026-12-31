@@ -21,6 +21,15 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Runners::Conflict 
       result = client.register_conflict(parties: [], severity: :invalid, description: 'test')
       expect(result[:error]).to eq(:invalid_severity)
     end
+
+    it 'preserves registration results through repeated overflow' do
+      stub_const('Legion::Extensions::Agentic::Social::Conflict::Helpers::ConflictLog::MAX_CONFLICTS', 2)
+      4.times do
+        result = client.register_conflict(parties: %w[agent human], severity: :high, description: 'disagreement')
+        expect(result).to include(conflict_id: a_kind_of(String), severity: :high, posture: :persistent_engagement)
+      end
+      expect(client.active_conflicts[:count]).to eq(2)
+    end
   end
 
   describe '#add_exchange' do

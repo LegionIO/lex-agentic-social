@@ -1,6 +1,6 @@
 # lex-agentic-social
 
-Version 0.2.10 brings social cognition, governance and multi-agent interaction together under `Legion::Extensions::Agentic::Social`.
+Version 0.2.11 brings social cognition, governance and multi-agent interaction together under `Legion::Extensions::Agentic::Social`.
 
 ## Sub-Modules
 
@@ -131,6 +131,8 @@ Receipt and approval deadlines are set when each request arrives. Changing setti
 ## Conflict and moral reasoning
 
 The standalone clients remain usable while inference is stopped. Conflict records the caller's outcome and any supplied notes. Moral reasoning scores the affected foundations and uses the caller's choice and reasoning to resolve a valid dilemma.
+
+Conflict storage retains its 1,000-entry cap by removing the oldest resolved records before the oldest active records. Resolved records older than 30 days expire first; a record exactly at that retention boundary remains eligible for ordinary capacity retention.
 
 When inference is running, each eligible operation sends one `llm_chat` request with separate system instructions, a user prompt and the Social caller mode. Tools and debate are disabled. The helper accepts assistant text only when the response has no tools and ends with `end_turn` or `stop_sequence`. A truncated, filtered or failed answer leaves the local evaluation and caller's reasoning intact. Supplying resolution notes skips the conflict call. An unknown, resolved or invalid dilemma also skips inference.
 

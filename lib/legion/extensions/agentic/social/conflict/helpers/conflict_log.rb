@@ -80,22 +80,15 @@ module Legion
               end
 
               def evict_overflow
-                return if @conflicts.size <= MAX_CONFLICTS
+                excess = @conflicts.size - MAX_CONFLICTS
+                return unless excess.positive?
 
                 # Evict oldest resolved conflicts first, then oldest active
-                resolved = @conflicts.select { |_, c| c[:status] == :resolved }
-                active   = @conflicts.select { |_, c| c[:status] == :active }
-
-                # Remove oldest resolved until under limit
-                resolved.sort_by { |_, c| c[:resolved_at] || c[:created_at] }
-                        .first(resolved.size - 50)
-                        .each_key { |id| @conflicts.delete(id) }
-                return if @conflicts.size <= MAX_CONFLICTS
-
-                # Still over? Remove oldest active
-                active.sort_by { |_, c| c[:created_at] }
-                      .first(active.size - 10)
-                      .each_key { |id| @conflicts.delete(id) }
+                ordered = @conflicts.sort_by do |_id, conflict|
+                  [conflict[:status] == :resolved ? 0 : 1, conflict[:resolved_at] || conflict[:created_at]]
+                end
+                ordered.first(excess).map(&:first).each { |id| @conflicts.delete(id) }
+                nil
               end
             end
           end

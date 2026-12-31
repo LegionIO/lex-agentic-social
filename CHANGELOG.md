@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.11] - 2026-12-31
+
+### Fixed
+- Evict only excess conflict records, retaining the existing cap and expiry window while removing the oldest resolved records before active records.
+- Preserve conflict registration results at the cap and through repeated overflow.
+
 ## [0.2.10] - 2026-12-31
 
 ### Fixed
