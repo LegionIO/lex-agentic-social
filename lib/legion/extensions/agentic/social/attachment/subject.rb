@@ -28,7 +28,10 @@ module Legion
               @agent_id = agent_id.dup.freeze
               @identity = identity.dup.freeze
               @scope = scope.dup.freeze
-              @tag = Digest::SHA256.hexdigest(Legion::JSON.dump([@agent_id, @identity, @scope])).freeze
+              parts = [@agent_id, @identity, @scope]
+              @tag = Digest::SHA256.hexdigest(Legion::JSON.generate(parts)).freeze
+              # Older native dump used pretty spacing for the same tuple.
+              @legacy_tag = Digest::SHA256.hexdigest(Legion::JSON.pretty_generate(parts)).freeze
               freeze
             end
 
@@ -68,7 +71,7 @@ module Legion
             end
 
             def restore(snapshot:, **)
-              return unless self.class.valid_snapshot?(snapshot: snapshot, scope: @scope) && snapshot[:subject] == @tag
+              return unless self.class.valid_snapshot?(snapshot: snapshot, scope: @scope) && [@tag, @legacy_tag].include?(snapshot[:subject])
 
               # The original model uses agent_id for the observed counterpart.
               # Never pass the installation's identifier in that position.

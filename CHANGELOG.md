@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.10] - 2026-12-31
+
+### Fixed
+- Keep attachment subject tags stable across native JSON formatting changes and read verified compact or pretty tags for the same subject without rewriting historical snapshots.
+- Require legion-json 1.3.0, the first published release providing the native deterministic encoding APIs.
+
 ## [0.2.9] - 2026-12-31
 
 ### Fixed

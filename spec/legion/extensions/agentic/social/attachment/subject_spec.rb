@@ -13,6 +13,26 @@ RSpec.describe Legion::Extensions::Agentic::Social::Attachment::Subject do
   let(:event_id) { Digest::SHA256.hexdigest('accepted input') }
   let(:first) { client.update_attachment(**binding_args, event_id: event_id, channel_id: :api) }
   let(:snapshot) { Legion::JSON.load(Legion::JSON.dump(first.fetch(:snapshot))) }
+  let(:legacy_snapshot) { snapshot.merge(subject: Digest::SHA256.hexdigest(Legion::JSON.pretty_generate([agent, identity, scope]))) }
+
+  it 'reads real compact and pretty snapshots and advances with a deterministic tag' do
+    %i[generate pretty_generate].each do |encoder|
+      saved = Legion::JSON.load(Legion::JSON.public_send(encoder, legacy_snapshot))
+      restarted = described_class.new(agent_id: agent, identity: identity, scope: scope)
+      expect(restarted.restore(snapshot: saved).interaction_count).to eq(1)
+      updated = restarted.accept(snapshot: saved, event_id: 'a' * 64, channel_id: :api, direct_address: false)
+      expect(updated.dig(:snapshot, :subject)).to eq(Digest::SHA256.hexdigest(Legion::JSON.generate([agent, identity, scope])))
+      expect(updated.dig(:snapshot, :model, :interaction_count)).to eq(2)
+      expect(saved).to eq(legacy_snapshot)
+    end
+  end
+
+  it 'preserves unknown subject state when refusing an update' do
+    unknown = legacy_snapshot.merge(subject: 'f' * 64)
+    original = Legion::JSON.generate(unknown)
+    expect(client.update_attachment(**binding_args, snapshot: unknown, event_id: 'a' * 64)).to include(success: false, reason: :invalid_snapshot)
+    expect(Legion::JSON.generate(unknown)).to eq(original)
+  end
 
   it 'reconstructs exactly one contact on a new host without unofficial lookups or raw subjects' do
     expect(first).to include(success: true, agents_updated: 1)
@@ -40,7 +60,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Attachment::Subject do
     end
     [{ identity: 'other' }, { agent_id: 'another' }, { scope: Digest::SHA256.hexdigest('other generation') }].each do |fields|
       subject = described_class.new(**binding_args.except(:subject), scope: scope, **fields)
-      expect(subject.restore(snapshot: snapshot)).to be_nil
+      [snapshot, legacy_snapshot].each { |saved| expect(subject.restore(snapshot: saved)).to be_nil }
     end
   end
 

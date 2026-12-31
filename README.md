@@ -1,6 +1,6 @@
 # lex-agentic-social
 
-Version 0.2.9 brings social cognition, governance and multi-agent interaction together under `Legion::Extensions::Agentic::Social`.
+Version 0.2.10 brings social cognition, governance and multi-agent interaction together under `Legion::Extensions::Agentic::Social`.
 
 ## Sub-Modules
 
@@ -70,6 +70,8 @@ For agent-bound receipts, the stored latency and message-length baselines are de
 The host constructs a `Legion::Extensions::Agentic::Social::Attachment::Subject` from a verified identity, its installation and an opaque scope bound to that relationship generation and project. For each accepted contact the host calls `update_attachment` with the subject, previous snapshot and accepted event digest. It commits the returned snapshot and replay marker in the same transaction. The snapshot contains only digests, counters and model values. A failed transaction leaves no changes in a shared runner.
 
 Pass that same scoped snapshot to `reflect_on_bonds` after restart. The attachment model distinguishes the observed counterpart from the installation. Its strength and stage convey no permissions. An optional authorized contact pattern can support an elapsed-gap estimate only when its most recent event matches and enough positive intervals are present. A missing tick supplies no evidence. The host owns quiet periods, candidate persistence and any independent decision about outreach.
+
+New attachment subject tags use deterministic native JSON encoding. Readers also verify the historical pretty encoding of the same installation, person and scope. Reads leave historical snapshots untouched; an ordinary accepted contact writes the deterministic tag. An unrecognized subject is rejected without resetting its state.
 
 ### Human choices and verified checks
 
@@ -182,7 +184,7 @@ Pass the same verified `partner_identity:` to the trust map's `to_apollo_entries
 
 ## Installation
 
-Social requires Ruby 3.4 or later, `legion-data` 1.11.12 or later and `legion-llm` 0.16.62 or later. Consent registers its local migration at load time and works in memory when local data is disconnected. When connected, it stores domain state in `Legion::Data::Model::Local::Social::ConsentDomain`.
+Social requires Ruby 3.4 or later, `legion-json` 1.3.0 or later, `legion-data` 1.11.12 or later and `legion-llm` 0.16.62 or later. Consent registers its local migration at load time and works in memory when local data is disconnected. When connected, it stores domain state in `Legion::Data::Model::Local::Social::ConsentDomain`.
 
 ```ruby
 gem 'lex-agentic-social'
