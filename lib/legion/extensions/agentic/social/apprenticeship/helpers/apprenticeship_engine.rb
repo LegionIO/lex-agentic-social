@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,12 +9,15 @@ module Legion
         module Apprenticeship
           module Helpers
             class ApprenticeshipEngine
+              include Legion::Logging::Helper
+
               def initialize
                 @apprenticeships = {}
                 @sessions        = []
               end
 
               def create_apprenticeship(skill_name:, domain:, mentor_id:, apprentice_id:)
+                log.debug("[apprenticeship] action=#{__method__} phase=start")
                 return nil if @apprenticeships.size >= ApprenticeshipModel::MAX_APPRENTICESHIPS
 
                 appr = Apprenticeship.new(
@@ -26,6 +31,7 @@ module Legion
               end
 
               def conduct_session(apprenticeship_id:, method:, success:)
+                log.debug("[apprenticeship] action=#{__method__} phase=start")
                 appr = @apprenticeships[apprenticeship_id]
                 return nil unless appr
 
@@ -62,6 +68,7 @@ module Legion
               end
 
               def decay_all
+                log.debug("[apprenticeship] action=#{__method__} phase=start")
                 @apprenticeships.each_value(&:decay!)
                 @apprenticeships.size
               end
@@ -86,8 +93,6 @@ module Legion
                   sessions:  @sessions.size
                 }
               end
-
-              private
 
               def record_session(apprenticeship_id:, method:, success:)
                 return if @sessions.size >= ApprenticeshipModel::MAX_SESSIONS

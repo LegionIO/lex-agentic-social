@@ -31,8 +31,6 @@ module Legion
                 }
               end
 
-              private
-
               def normalize_action_type(action_type)
                 sym = action_type.to_sym
                 Constants::ACTION_TYPES.include?(sym) ? sym : :unknown

@@ -89,8 +89,6 @@ module Legion
                 }
               end
 
-              private
-
               def validate_relationship_type!(type)
                 return if Constants::RELATIONSHIP_TYPES.include?(type)
 

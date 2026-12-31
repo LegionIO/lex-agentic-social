@@ -95,7 +95,6 @@ module Legion
               content.is_a?(String) && content.bytesize <= limit && content.valid_encoding? &&
                 [Encoding::UTF_8, Encoding::US_ASCII].include?(content.encoding)
             end
-            private_class_method :judgment?, :indirect?, :normalize, :valid_text?
           end
 
           def self.feedback(content: nil, source_type: :human_direct, content_type: :text, **metadata, &)

@@ -54,6 +54,7 @@ module Legion
               end
 
               def from_apollo(store:, **)
+                log.debug("[theory_of_mind] action=#{__method__} phase=start")
                 result = store.query(text: 'theory_of_mind agent_model', tags: %w[theory_of_mind agent_model])
                 return false unless result[:success] && result[:results]&.any?
 
@@ -78,24 +79,28 @@ module Legion
               end
 
               def update_belief(agent_id:, domain:, content:, confidence:, source: :inference, **)
+                log.debug("[theory_of_mind] action=#{__method__} phase=start")
                 model = model_for(agent_id)
                 model.update_belief(domain: domain, content: content, confidence: confidence, source: source)
                 @dirty = true
               end
 
               def update_desire(agent_id:, goal:, priority: :medium, **)
+                log.debug("[theory_of_mind] action=#{__method__} phase=start")
                 model = model_for(agent_id)
                 model.update_desire(goal: goal, priority: priority)
                 @dirty = true
               end
 
               def infer_intention(agent_id:, action:, confidence: :possible, **)
+                log.debug("[theory_of_mind] action=#{__method__} phase=start")
                 model = model_for(agent_id)
                 model.update_intention(action: action, confidence: confidence)
                 @dirty = true
               end
 
               def predict_behavior(agent_id:, context: {}, **)
+                log.debug("[theory_of_mind] action=#{__method__} phase=start")
                 model = @agent_models[agent_id]
                 return nil unless model
 
@@ -125,6 +130,7 @@ module Legion
               end
 
               def record_prediction_outcome(agent_id:, outcome:, prediction_id: nil, **)
+                log.debug("[theory_of_mind] action=#{__method__} phase=start")
                 return if prediction_id.to_s.empty?
 
                 grade = %i[correct incorrect partially_correct].find { |value| value == outcome || value.to_s == outcome }
@@ -178,6 +184,7 @@ module Legion
               end
 
               def decay_all
+                log.debug("[theory_of_mind] action=#{__method__} phase=start")
                 @agent_models.each_value(&:decay_beliefs)
                 @agent_models.reject! { |_, m| m.beliefs.empty? && m.desires.empty? && m.intentions.empty? }
               end
@@ -205,8 +212,6 @@ module Legion
                   prediction_log_size:     @prediction_log.size
                 }
               end
-
-              private
 
               def find_shared_beliefs(models)
                 return [] if models.size < 2

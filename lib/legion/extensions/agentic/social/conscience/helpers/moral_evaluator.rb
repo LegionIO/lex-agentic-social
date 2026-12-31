@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +9,8 @@ module Legion
         module Conscience
           module Helpers
             class MoralEvaluator
+              include Legion::Logging::Helper
+
               attr_reader :sensitivities
 
               def initialize
@@ -18,6 +22,7 @@ module Legion
               # Evaluate a proposed action against all 6 moral foundations.
               # Returns a hash with per-foundation scores, weighted_score, verdict, and dilemma info.
               def evaluate(action:, context:)
+                log.debug("[conscience] action=#{__method__} phase=start")
                 scores = per_foundation_scores(action, context)
                 w_score = weighted_score(scores)
                 v = verdict(w_score)
@@ -79,13 +84,12 @@ module Legion
               # Feedback loop: update sensitivity for a foundation based on observed outcome.
               # outcome is a float in [-1.0, 1.0] where positive = action was morally good in retrospect.
               def update_sensitivity(foundation, outcome)
+                log.debug("[conscience] action=#{__method__} phase=start")
                 return unless @sensitivities.key?(foundation)
 
                 current = @sensitivities[foundation]
                 @sensitivities[foundation] = ema(current, outcome.abs.clamp(0.0, 1.0), Constants::FOUNDATION_ALPHA)
               end
-
-              private
 
               def per_foundation_scores(action, context)
                 {

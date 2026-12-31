@@ -22,8 +22,6 @@ module Legion
               @mirror_engine = Legion::Extensions::Agentic::Social::Mirror::Helpers::MirrorEngine.new
             end
 
-            private
-
             attr_reader :mirror_engine
           end
         end

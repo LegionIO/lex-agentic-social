@@ -17,8 +17,6 @@ module Legion
               @mirror_system = mirror_system || Helpers::MirrorSystem.new
             end
 
-            private
-
             attr_reader :mirror_system
           end
         end

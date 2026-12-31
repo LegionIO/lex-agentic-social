@@ -98,8 +98,6 @@ module Legion
           def self.label?(value:, **)
             value.is_a?(String) && value.ascii_only? && LABEL.match?(value)
           end
-
-          private_class_method :unique, :label?
         end
       end
     end

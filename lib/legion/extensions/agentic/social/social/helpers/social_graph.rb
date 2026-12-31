@@ -58,6 +58,7 @@ module Legion
               end
 
               def from_apollo(store:, **)
+                log.debug("[social] action=#{__method__} phase=start")
                 result = store.query(text: 'social_graph reputation', tags: %w[social_graph reputation])
                 return false unless result[:success] && result[:results]&.any?
 
@@ -73,6 +74,7 @@ module Legion
               end
 
               def join_group(group_id:, role: :contributor, members: [], **)
+                log.debug("[social] action=#{__method__} phase=start")
                 policy = Legion::Extensions::Agentic::Social.settings[:social_graph]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.social_graph!(policy: policy)
                 @groups[group_id] ||= {
@@ -89,10 +91,12 @@ module Legion
               end
 
               def leave_group(group_id)
+                log.debug("[social] action=#{__method__} phase=start")
                 @groups.delete(group_id)
               end
 
               def update_role(group_id:, role:, **)
+                log.debug("[social] action=#{__method__} phase=start")
                 return nil unless @groups.key?(group_id)
                 return nil unless Legion::Extensions::Agentic::Social::Social::Helpers::Constants::ROLES.include?(role)
 
@@ -100,6 +104,7 @@ module Legion
               end
 
               def update_reputation(agent_id:, dimension:, signal:, **)
+                log.debug("[social] action=#{__method__} phase=start")
                 policy = Legion::Extensions::Agentic::Social.settings[:social_graph]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.social_graph!(policy: policy)
                 return nil unless Legion::Extensions::Agentic::Social::Social::Helpers::Constants::REPUTATION_DIMENSIONS.key?(dimension)
@@ -140,6 +145,7 @@ module Legion
               end
 
               def record_reciprocity(agent_id:, action:, direction:, **)
+                log.debug("[social] action=#{__method__} phase=start")
                 policy = Legion::Extensions::Agentic::Social.settings[:social_graph]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.social_graph!(policy: policy)
                 @reciprocity_ledger << {
@@ -161,6 +167,7 @@ module Legion
               end
 
               def record_violation(group_id:, type:, agent_id:, **)
+                log.debug("[social] action=#{__method__} phase=start")
                 policy = Legion::Extensions::Agentic::Social.settings[:social_graph]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.social_graph!(policy: policy)
                 return nil unless @groups.key?(group_id)
@@ -179,6 +186,7 @@ module Legion
               end
 
               def update_cohesion(group_id:, signal:, **)
+                log.debug("[social] action=#{__method__} phase=start")
                 policy = Legion::Extensions::Agentic::Social.settings[:social_graph]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.social_graph!(policy: policy)
                 return nil unless @groups.key?(group_id)
@@ -215,8 +223,6 @@ module Legion
                   ledger_size:     @reciprocity_ledger.size
                 }
               end
-
-              private
 
               def ema(current, observed, alpha)
                 (current * (1.0 - alpha)) + (observed * alpha)

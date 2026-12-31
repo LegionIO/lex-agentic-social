@@ -47,7 +47,7 @@ module Legion
 
               def retained_behaviors(domain: nil, **)
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
-                log.debug "[social_learning] retained_behaviors domain=#{domain.inspect}"
+                log.debug "[social_learning] retained_behaviors scoped=#{!domain.nil?}"
                 behaviors = engine.retained_behaviors(domain: domain)
                 reply = { success: true, behaviors: behaviors.map(&:to_h), count: behaviors.size }
                 elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
@@ -57,7 +57,7 @@ module Legion
 
               def reproducible_behaviors(domain: nil, **)
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
-                log.debug "[social_learning] reproducible_behaviors domain=#{domain.inspect}"
+                log.debug "[social_learning] reproducible_behaviors scoped=#{!domain.nil?}"
                 behaviors = engine.reproducible_behaviors(domain: domain)
                 reply = { success: true, behaviors: behaviors.map(&:to_h), count: behaviors.size }
                 elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started

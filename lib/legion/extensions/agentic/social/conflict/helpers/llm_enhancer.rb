@@ -99,7 +99,6 @@ module Legion
                   response.stop.is_a?(Hash) && %i[end_turn stop_sequence].include?(response.stop[:reason]) &&
                   response.message.is_a?(Hash) && response.message[:role] == :assistant
               end
-              private_class_method :completed?
 
               def build_suggest_resolution_prompt(description:, severity:, exchanges:)
                 exchange_lines = exchanges.map { |e| "[#{e[:speaker]}]: #{e[:message]}" }.join("\n")
@@ -119,7 +118,6 @@ module Legion
                   NOTES: <2-3 sentences describing the resolution approach and next steps>
                 PROMPT
               end
-              private_class_method :build_suggest_resolution_prompt
 
               def parse_suggest_resolution_response(text:, **)
                 return unless text.is_a?(String) && text.valid_encoding?
@@ -134,7 +132,6 @@ module Legion
 
                 { resolution_notes: notes, suggested_outcome: outcome }
               end
-              private_class_method :parse_suggest_resolution_response
 
               def build_analyze_stale_conflict_prompt(description:, severity:, age_hours:, exchange_count:)
                 <<~PROMPT
@@ -150,7 +147,6 @@ module Legion
                   ANALYSIS: <2-3 sentences explaining the recommendation>
                 PROMPT
               end
-              private_class_method :build_analyze_stale_conflict_prompt
 
               def parse_analyze_stale_conflict_response(text:, **)
                 return unless text.is_a?(String) && text.valid_encoding?
@@ -165,7 +161,6 @@ module Legion
 
                 { analysis: analysis, recommendation: recommendation }
               end
-              private_class_method :parse_analyze_stale_conflict_response
             end
           end
         end

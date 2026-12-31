@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 require 'legion/extensions/agentic/social/helpers/settings_validation'
 require 'legion/extensions/agentic/social/mirror/helpers/constants'
 require 'legion/extensions/agentic/social/mirror/helpers/mirror_event'
@@ -12,6 +14,8 @@ module Legion
         module Mirror
           module Helpers
             class MirrorEngine
+              include Legion::Logging::Helper
+
               INTENT_MAP = {
                 communication:        :inform_or_persuade,
                 decision:             :resolve_uncertainty,
@@ -43,6 +47,7 @@ module Legion
               end
 
               def observe(agent_id:, action_type:, context: {}, emotional_valence: 0.0, **)
+                log.debug("[mirror] action=#{__method__} phase=start")
                 policy = Legion::Extensions::Agentic::Social.settings[:mirror]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.mirror!(policy: policy)
                 event = Legion::Extensions::Agentic::Social::Mirror::Helpers::MirrorEvent.new(
@@ -57,6 +62,7 @@ module Legion
               end
 
               def simulate(event, confidence: nil, **)
+                log.debug("[mirror] action=#{__method__} phase=start")
                 policy = Legion::Extensions::Agentic::Social.settings[:mirror]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.mirror!(policy: policy)
                 resonance = compute_resonance_for(event: event, boost: policy[:resonance_boost])
@@ -74,6 +80,7 @@ module Legion
               end
 
               def record_accuracy(simulation_id, accuracy)
+                log.debug("[mirror] action=#{__method__} phase=start")
                 sim = @simulations.find { |s| s.id == simulation_id }
                 return false unless sim
 
@@ -86,6 +93,7 @@ module Legion
               end
 
               def boost_resonance(agent_id)
+                log.debug("[mirror] action=#{__method__} phase=start")
                 policy = Legion::Extensions::Agentic::Social.settings[:mirror]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.mirror!(policy: policy)
                 current = @resonance_map[agent_id]
@@ -94,6 +102,7 @@ module Legion
               end
 
               def decay_resonance(agent_id)
+                log.debug("[mirror] action=#{__method__} phase=start")
                 policy = Legion::Extensions::Agentic::Social.settings[:mirror]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.mirror!(policy: policy)
                 current = @resonance_map[agent_id]
@@ -102,6 +111,7 @@ module Legion
               end
 
               def decay_all_resonances
+                log.debug("[mirror] action=#{__method__} phase=start")
                 known_agents.each { |agent_id| decay_resonance(agent_id) }
               end
 
@@ -131,8 +141,6 @@ module Legion
               def known_agents
                 @resonance_map.keys
               end
-
-              private
 
               def compute_resonance_for(event:, boost:)
                 base      = @resonance_map[event.agent_id]

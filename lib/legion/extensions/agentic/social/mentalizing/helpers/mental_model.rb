@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,11 +9,14 @@ module Legion
         module Mentalizing
           module Helpers
             class MentalModel
+              include Legion::Logging::Helper
+
               def initialize
                 @models = {}
               end
 
               def attribute_belief(agent_id:, subject:, content:, confidence:, depth: 0, about_agent_id: nil)
+                log.debug("[mentalizing] action=#{__method__} phase=start")
                 ensure_agent_capacity(agent_id)
                 capped_depth = [depth.to_i, Constants::MAX_RECURSION_DEPTH].min
                 belief = BeliefAttribution.new(
@@ -43,6 +48,7 @@ module Legion
               end
 
               def project_self(subject:, own_belief:, other_agent_id:)
+                log.debug("[mentalizing] action=#{__method__} phase=start")
                 discounted = (own_belief * Constants::PROJECTION_DISCOUNT).clamp(0.0, 1.0)
                 attribute_belief(
                   agent_id:       :self,
@@ -81,11 +87,13 @@ module Legion
               end
 
               def decay_all
+                log.debug("[mentalizing] action=#{__method__} phase=start")
                 @models.each_value { |beliefs| beliefs.each(&:decay) }
                 prune_expired
               end
 
               def remove_agent(agent_id:)
+                log.debug("[mentalizing] action=#{__method__} phase=start")
                 @models.delete(agent_id)
               end
 
@@ -100,8 +108,6 @@ module Legion
               def to_h
                 @models.transform_values { |beliefs| beliefs.map(&:to_h) }
               end
-
-              private
 
               def beliefs_on_subject(agent_id, subject)
                 beliefs_for(agent_id: agent_id).select { |b| b.subject == subject }

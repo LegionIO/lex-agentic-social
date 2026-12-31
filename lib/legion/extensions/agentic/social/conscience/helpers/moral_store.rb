@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +9,8 @@ module Legion
         module Conscience
           module Helpers
             class MoralStore
+              include Legion::Logging::Helper
+
               attr_reader :evaluator, :history, :dilemmas, :sensitivity_snapshots
 
               def initialize(evaluator: nil)
@@ -20,6 +24,7 @@ module Legion
 
               # Store a completed moral evaluation result
               def record_evaluation(result)
+                log.debug("[conscience] action=#{__method__} phase=start")
                 @history << result
                 @history.shift while @history.size > Constants::MAX_MORAL_HISTORY
 
@@ -33,6 +38,7 @@ module Legion
               # Record whether the agent followed its moral verdict or overrode it.
               # outcome: :followed | :overridden
               def record_follow_through(verdict, outcome)
+                log.debug("[conscience] action=#{__method__} phase=start")
                 if outcome == :followed
                   @followed_count += 1
                 else
@@ -81,8 +87,6 @@ module Legion
                   foundation_sensitivities: foundation_sensitivities
                 }
               end
-
-              private
 
               def snapshot_sensitivities(verdict)
                 @sensitivity_snapshots << {

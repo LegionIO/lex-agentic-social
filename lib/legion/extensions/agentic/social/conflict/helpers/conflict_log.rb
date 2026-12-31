@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 require 'securerandom'
 
 module Legion
@@ -9,6 +11,8 @@ module Legion
         module Conflict
           module Helpers
             class ConflictLog
+              include Legion::Logging::Helper
+
               MAX_CONFLICTS = 1000
               RESOLVED_RETENTION_DAYS = 30
 
@@ -19,6 +23,7 @@ module Legion
               end
 
               def record(parties:, severity:, description:, posture: nil)
+                log.debug("[conflict] action=#{__method__} phase=start")
                 id = SecureRandom.uuid
                 @conflicts[id] = {
                   conflict_id: id,
@@ -36,6 +41,7 @@ module Legion
               end
 
               def add_exchange(conflict_id, speaker:, message:)
+                log.debug("[conflict] action=#{__method__} phase=start")
                 conflict = @conflicts[conflict_id]
                 return nil unless conflict
 
@@ -43,6 +49,7 @@ module Legion
               end
 
               def resolve(conflict_id, outcome:, resolution_notes: nil)
+                log.debug("[conflict] action=#{__method__} phase=start")
                 conflict = @conflicts[conflict_id]
                 return nil unless conflict
 
@@ -66,11 +73,10 @@ module Legion
               end
 
               def evict
+                log.debug("[conflict] action=#{__method__} phase=start")
                 evict_expired_resolved
                 evict_overflow
               end
-
-              private
 
               def evict_expired_resolved
                 cutoff = Time.now.utc - (RESOLVED_RETENTION_DAYS * 86_400)

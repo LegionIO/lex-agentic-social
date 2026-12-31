@@ -17,8 +17,6 @@ module Legion
               @engine = Helpers::ApprenticeshipEngine.new
             end
 
-            private
-
             attr_reader :engine
           end
         end

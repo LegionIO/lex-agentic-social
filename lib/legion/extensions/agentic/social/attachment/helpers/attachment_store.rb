@@ -26,6 +26,7 @@ module Legion
               end
 
               def get_or_create(agent_id)
+                log.debug("[attachment] action=#{__method__} phase=start")
                 key = agent_id.to_s
                 @models[key] ||= begin
                   @dirty = true
@@ -47,6 +48,7 @@ module Legion
               end
 
               def to_apollo_entries(**)
+                log.debug("[attachment] action=#{__method__} phase=start")
                 @models.filter_map do |agent_id, model|
                   attributes = Legion::Extensions::Agentic::Social::SnapshotSubject.attributes(
                     identity: agent_id, prefix: Legion::Extensions::Agentic::Social::Attachment::Helpers::Constants::TAG_PREFIX, private_data: true
@@ -56,6 +58,7 @@ module Legion
               end
 
               def from_apollo(store:, **)
+                log.debug("[attachment] action=#{__method__} phase=start")
                 result = store.query(text: 'bond attachment', tags: %w[bond attachment])
                 return false unless result[:success] && result[:results]&.any?
 
@@ -73,8 +76,6 @@ module Legion
                 handle_exception(error, level: :warn, operation: :restore_attachment, source_class: e.class.name)
                 false
               end
-
-              private
 
               def deserialize(content)
                 Legion::JSON.load(content)

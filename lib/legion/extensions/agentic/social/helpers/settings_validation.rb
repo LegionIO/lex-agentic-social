@@ -222,8 +222,6 @@ module Legion
 
               raise ArgumentError, "#{key} must be an integer of at least #{minimum}#{" no greater than #{maximum}" if maximum}"
             end
-
-            private_class_method :validate_stages!, :weights!, :descending!, :validate_legacy!, :phrase?, :positive?, :fractions!, :count!
           end
         end
       end

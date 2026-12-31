@@ -18,8 +18,6 @@ module Legion
               @shifting_engine = Helpers::ShiftingEngine.new
             end
 
-            private
-
             attr_reader :shifting_engine
           end
         end

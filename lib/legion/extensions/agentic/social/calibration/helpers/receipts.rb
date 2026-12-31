@@ -90,8 +90,6 @@ module Legion
                 @index.delete(advisory_id.to_s)
               end
 
-              private
-
               def matches?(id:, entry:, observation:, now:)
                 return false unless entry && !entry[:consumed] && entry[:expires_at] > now
                 return false unless entry[:owner] == observation[:identity]&.to_s

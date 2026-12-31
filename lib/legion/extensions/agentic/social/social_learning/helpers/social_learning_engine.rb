@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +9,8 @@ module Legion
         module SocialLearning
           module Helpers
             class SocialLearningEngine
+              include Legion::Logging::Helper
+
               include Constants
 
               def initialize
@@ -15,6 +19,7 @@ module Legion
               end
 
               def register_model(agent_id:, domain:, prestige: Constants::DEFAULT_PRESTIGE)
+                log.debug("[social_learning] action=#{__method__} phase=start")
                 prune_models if @models.size >= Constants::MAX_MODELS
 
                 model = ModelAgent.new(agent_id: agent_id, domain: domain, prestige: prestige)
@@ -23,6 +28,7 @@ module Legion
               end
 
               def observe_behavior(model_id:, action:, domain:, outcome:, context: {})
+                log.debug("[social_learning] action=#{__method__} phase=start")
                 model = @models.fetch(model_id, nil)
                 return nil unless model
                 return nil if model.prestige < Constants::ATTENTION_THRESHOLD
@@ -56,6 +62,7 @@ module Legion
               end
 
               def reproduce_behavior(behavior_id:)
+                log.debug("[social_learning] action=#{__method__} phase=start")
                 behavior = @behaviors.fetch(behavior_id, nil)
                 return nil unless behavior
                 return nil unless behavior.retained?
@@ -65,6 +72,7 @@ module Legion
               end
 
               def reinforce_reproduction(behavior_id:, outcome:)
+                log.debug("[social_learning] action=#{__method__} phase=start")
                 behavior = @behaviors.fetch(behavior_id, nil)
                 return nil unless behavior
 
@@ -98,10 +106,12 @@ module Legion
               end
 
               def decay_all
+                log.debug("[social_learning] action=#{__method__} phase=start")
                 @behaviors.each_value(&:decay_retention!)
               end
 
               def prune_forgotten
+                log.debug("[social_learning] action=#{__method__} phase=start")
                 @behaviors.delete_if { |_id, beh| beh.retention < 0.05 }
               end
 
@@ -113,8 +123,6 @@ module Legion
                   reproducible_count: reproducible_behaviors.size
                 }
               end
-
-              private
 
               def prune_models
                 oldest = @models.values.min_by(&:created_at)

@@ -27,6 +27,7 @@ module Legion
               end
 
               def create(category:, description:, proposer:, council_size: nil, **)
+                log.debug("[governance] action=#{__method__} phase=start")
                 policy = Legion::Extensions::Agentic::Social.settings[:governance]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.governance!(policy: policy)
                 council_size = policy[:min_council_size] if council_size.nil?
@@ -52,6 +53,7 @@ module Legion
               end
 
               def vote(proposal_id, voter:, approve:, **)
+                log.debug("[governance] action=#{__method__} phase=start")
                 prop = @proposals[proposal_id]
                 return nil unless prop && prop[:status] == :open
 
@@ -84,6 +86,7 @@ module Legion
               end
 
               def resolve_timed_out(proposal_id)
+                log.debug("[governance] action=#{__method__} phase=start")
                 prop = @proposals[proposal_id]
                 return nil unless prop && prop[:status] == :open
 
@@ -95,6 +98,7 @@ module Legion
 
               def load_from_apollo(**)
                 # Apollo is optional. Its reference-only component has no store.
+                log.debug("[governance] action=#{__method__} phase=start")
                 return false unless defined?(Legion::Apollo::Local.started?) && Legion::Apollo::Local.started?
 
                 policy = Legion::Extensions::Agentic::Social.settings[:governance]
@@ -108,8 +112,6 @@ module Legion
                 handle_exception(e, level: :warn, operation: :load_proposals)
                 false
               end
-
-              private
 
               def restore_proposal(entry:)
                 return unless entry.is_a?(Hash) && entry[:access_scope] == 'private' && entry[:content].is_a?(String)

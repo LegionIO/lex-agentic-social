@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 require 'legion/extensions/agentic/social/helpers/settings_validation'
 require 'legion/extensions/agentic/social/moral_reasoning/helpers/moral_foundation'
 require 'legion/extensions/agentic/social/moral_reasoning/helpers/dilemma'
@@ -15,8 +17,6 @@ module Legion
               DUTY_FOUNDATIONS     = %i[authority loyalty].freeze
               JUSTICE_FOUNDATIONS  = %i[fairness liberty].freeze
               RIGHTS_FOUNDATIONS   = %i[liberty fairness authority].freeze
-
-              private
 
               def evaluate_by_utility(dilemma)
                 rank_options(dilemma) do |option|
@@ -64,6 +64,8 @@ module Legion
             end
 
             class MoralEngine
+              include Legion::Logging::Helper
+
               include Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Constants
               include Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::FrameworkEvaluators
 
@@ -96,6 +98,7 @@ module Legion
               end
 
               def evaluate_action(action:, affected_foundations:, domain: :general, **)
+                log.debug("[moral_reasoning] action=#{__method__} phase=start")
                 score = score_foundations(affected_foundations)
                 normalized = affected_foundations.empty? ? 0.0 : score / affected_foundations.size
                 add_history(type: :evaluation, action: action, domain: domain, score: normalized)
@@ -103,6 +106,7 @@ module Legion
               end
 
               def pose_dilemma(description:, options:, domain: :general, severity: nil, **)
+                log.debug("[moral_reasoning] action=#{__method__} phase=start")
                 policy = Legion::Extensions::Agentic::Social.settings[:moral_reasoning]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.moral_reasoning!(policy: policy)
                 return { success: false, reason: :max_dilemmas_reached } if @dilemmas.size >= policy[:max_dilemmas]
@@ -116,6 +120,7 @@ module Legion
               end
 
               def resolve_dilemma(dilemma_id:, option_id:, reasoning:, framework:, **)
+                log.debug("[moral_reasoning] action=#{__method__} phase=start")
                 dilemma = @dilemmas[dilemma_id]
                 return { success: false, reason: :not_found } unless dilemma
                 return { success: false, reason: :already_resolved } if dilemma.resolved?
@@ -134,6 +139,7 @@ module Legion
               end
 
               def apply_framework(dilemma_id:, framework:, **)
+                log.debug("[moral_reasoning] action=#{__method__} phase=start")
                 dilemma = @dilemmas[dilemma_id]
                 return { success: false, reason: :not_found } unless dilemma
                 return { success: false, reason: :unknown_framework } unless ETHICAL_FRAMEWORKS.include?(framework)
@@ -144,6 +150,7 @@ module Legion
               end
 
               def add_principle(name:, description:, foundation:, weight: nil, **)
+                log.debug("[moral_reasoning] action=#{__method__} phase=start")
                 policy = Legion::Extensions::Agentic::Social.settings[:moral_reasoning]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.moral_reasoning!(policy: policy)
                 return { success: false, reason: :max_principles_reached } if @principles.size >= policy[:max_principles]
@@ -163,6 +170,7 @@ module Legion
               end
 
               def moral_development
+                log.debug("[moral_reasoning] action=#{__method__} phase=start")
                 policy = Legion::Extensions::Agentic::Social.settings[:moral_reasoning]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.moral_reasoning!(policy: policy)
                 resolved = resolved_dilemmas
@@ -198,6 +206,7 @@ module Legion
               end
 
               def decay_all
+                log.debug("[moral_reasoning] action=#{__method__} phase=start")
                 @foundations.each_value(&:decay)
               end
 
@@ -212,8 +221,6 @@ module Legion
                   foundation_profile:  foundation_profile
                 }
               end
-
-              private
 
               def score_foundations(affected_foundations)
                 affected_foundations.sum do |fid|

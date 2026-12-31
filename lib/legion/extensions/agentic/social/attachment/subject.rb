@@ -64,7 +64,6 @@ module Legion
               stages = Legion::Extensions::Agentic::Social::Attachment::Helpers::Constants::BOND_STAGES
               styles.any? { |style| style.to_s == model[:attachment_style] } && stages.any? { |stage| stage.to_s == model[:bond_stage] }
             end
-            private_class_method :valid_model?
 
             def matches?(identity:, agent_id:, **)
               identity == @identity && agent_id == @agent_id
@@ -116,8 +115,6 @@ module Legion
               average = intervals.sum.fdiv(intervals.size)
               (now - last) > average * Legion::Extensions::Agentic::Social.settings[:attachment][:absence_gap_multiplier]
             end
-
-            private
 
             def valid_intervals?(intervals:, count:, minimum:)
               return false unless intervals.is_a?(Array) && count.is_a?(Integer) && count == intervals.size + 1 && intervals.size >= minimum

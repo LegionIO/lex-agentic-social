@@ -17,8 +17,6 @@ module Legion
               @joint_focus_manager = joint_focus_manager || Helpers::JointFocusManager.new
             end
 
-            private
-
             attr_reader :joint_focus_manager
           end
         end

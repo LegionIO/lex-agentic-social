@@ -95,7 +95,6 @@ module Legion
                   response.stop.is_a?(Hash) && %i[end_turn stop_sequence].include?(response.stop[:reason]) &&
                   response.message.is_a?(Hash) && response.message[:role] == :assistant
               end
-              private_class_method :completed?
 
               def build_evaluate_action_prompt(action:, description:, foundations:)
                 foundation_lines = foundations.map { |name, strength| "  #{name}: #{strength.round(3)}" }.join("\n")
@@ -117,7 +116,6 @@ module Legion
                   IMPACT: care=<float> | fairness=<float> | loyalty=<float> | authority=<float> | sanctity=<float> | liberty=<float>
                 PROMPT
               end
-              private_class_method :build_evaluate_action_prompt
 
               def parse_evaluate_action_response(text:, **)
                 return unless text.is_a?(String) && text.valid_encoding?
@@ -131,7 +129,6 @@ module Legion
 
                 { reasoning: reasoning_match.captures.first.strip, foundation_impacts: foundation_impacts }
               end
-              private_class_method :parse_evaluate_action_response
 
               def parse_impact_string(impact_str:, **)
                 impact_str.split('|').each_with_object({}) do |pair, hash|
@@ -143,7 +140,6 @@ module Legion
                   hash[foundation] = impact.clamp(-1.0, 1.0) if impact&.finite?
                 end
               end
-              private_class_method :parse_impact_string
 
               def build_resolve_dilemma_prompt(dilemma_description:, options:, framework:)
                 option_lines = options.map do |opt|
@@ -166,7 +162,6 @@ module Legion
                   REASONING: <1-2 paragraph justification using the specified framework>
                 PROMPT
               end
-              private_class_method :build_resolve_dilemma_prompt
 
               def parse_resolve_dilemma_response(text:, options:, **)
                 return unless text.is_a?(String) && text.valid_encoding?
@@ -188,7 +183,6 @@ module Legion
                   reasoning:     reasoning_match.captures.first.strip
                 }
               end
-              private_class_method :parse_resolve_dilemma_response
             end
           end
         end

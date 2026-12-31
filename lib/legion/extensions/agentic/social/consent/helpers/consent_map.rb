@@ -35,6 +35,7 @@ module Legion
               end
 
               def change_tier(domain:, tier:, **)
+                log.debug("[consent] action=#{__method__} phase=start")
                 return unless Legion::Extensions::Agentic::Social::Consent::Helpers::Tiers.valid_tier?(tier: tier)
 
                 policy = Legion::Extensions::Agentic::Social.settings[:consent]
@@ -57,6 +58,7 @@ module Legion
               end
 
               def record_outcome(domain:, success:, **)
+                log.debug("[consent] action=#{__method__} phase=start")
                 ensure_domain(domain)
                 entry = @domains[domain]
                 entry[:total_actions] += 1
@@ -116,6 +118,7 @@ module Legion
               end
 
               def request_approval(domain:, proposed_tier:, requested_by: 'system', **)
+                log.debug("[consent] action=#{__method__} phase=start")
                 policy = Legion::Extensions::Agentic::Social.settings[:consent]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.consent!(policy: policy)
                 timeout = policy[:approval_timeout_seconds]
@@ -130,6 +133,7 @@ module Legion
               end
 
               def clear_pending!(domain:, **)
+                log.debug("[consent] action=#{__method__} phase=start")
                 entry = @domains[domain]
                 return unless entry
 
@@ -160,11 +164,12 @@ module Legion
               end
 
               def save_to_local(domain: nil, **)
+                log.debug("[consent] action=#{__method__} phase=start")
                 return unless local_data_connected?
 
                 require 'legion/extensions/agentic/social/consent/models/consent_domain'
-                records = Legion::Data::Model::Local::Social::ConsentDomain.on(database: local_data_connection)
                 changes = domain.nil? ? @domains : @domains.slice(domain)
+                acknowledged = 0
                 changes.each do |domain_key, entry|
                   row = {
                     domain_key:      domain_key,
@@ -175,21 +180,24 @@ module Legion
                     last_changed_at: entry[:last_changed_at],
                     history:         Legion::JSON.dump(entry[:history].map { |h| h.transform_values(&:to_s) })
                   }
-                  records.insert_conflict(target: :domain_key, update: row.except(:domain_key)).insert(row)
+                  Legion::Data::Model::Local::Social::ConsentDomain.write_domain(**row)
+                  acknowledged += 1
                 end
               rescue Sequel::Error => e
                 error = Sequel::Error.new('Unable to save consent')
                 frames = e.backtrace_locations || caller_locations(0, 8)
                 error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
-                handle_exception(error, level: :warn, operation: :save_consent, source_class: e.class.name)
+                handle_exception(error, level: :error, operation: :save_consent, source_class: e.class.name,
+                                 acknowledged_domains: acknowledged || 0, attempted_domains: changes&.size || 0)
                 false
               end
 
               def load_from_local(**)
+                log.debug("[consent] action=#{__method__} phase=start")
                 return unless local_data_connected?
 
                 require 'legion/extensions/agentic/social/consent/models/consent_domain'
-                Legion::Data::Model::Local::Social::ConsentDomain.on(database: local_data_connection).each do |row|
+                Legion::Data::Model::Local::Social::ConsentDomain.domain_rows.each do |row|
                   key = row[:domain_key]
                   history = restore_history(row[:history])
 
@@ -210,8 +218,6 @@ module Legion
                 handle_exception(error, level: :warn, operation: :load_consent, source_class: e.class.name)
                 false
               end
-
-              private
 
               def eligible?(domain:, policy:, **)
                 entry = @domains[domain]

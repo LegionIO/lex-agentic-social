@@ -44,6 +44,7 @@ module Legion
               end
 
               def record_interaction(agent_id:, positive:, domain: :general, partner_identity: nil, **)
+                log.debug("[trust] action=#{__method__} phase=start")
                 policy = Legion::Extensions::Agentic::Social.settings[:trust]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.trust!(policy: policy)
                 entry = ensure_entry(agent_id: agent_id, domain: domain, partner_identity: partner_identity)
@@ -71,6 +72,7 @@ module Legion
               end
 
               def erase_partner!(identity:, **)
+                log.debug("[trust] action=#{__method__} phase=start")
                 return 0 if identity.to_s.strip.empty?
 
                 removed = @entries.keys.select { |owner, _agent, _domain| owner == identity.to_s }
@@ -81,6 +83,7 @@ module Legion
 
               def reinforce_dimension(agent_id:, dimension:, domain: :general, partner_identity: nil,
                                       amount: nil, **)
+                log.debug("[trust] action=#{__method__} phase=start")
                 policy = Legion::Extensions::Agentic::Social.settings[:trust]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.trust!(policy: policy)
                 amount = policy[:reinforcement] if amount.nil?
@@ -94,6 +97,7 @@ module Legion
               end
 
               def decay_all(**)
+                log.debug("[trust] action=#{__method__} phase=start")
                 policy = Legion::Extensions::Agentic::Social.settings[:trust]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.trust!(policy: policy)
                 rate = policy[:decay_rate]
@@ -165,6 +169,7 @@ module Legion
               end
 
               def from_apollo(store:, partner_identity: nil, **)
+                log.debug("[trust] action=#{__method__} phase=start")
                 tags = trust_tags(partner_identity: partner_identity)
                 return false unless tags
 
@@ -183,8 +188,6 @@ module Legion
                 handle_exception(error, level: :warn, operation: :restore_trust, source_class: e.class.name)
                 false
               end
-
-              private
 
               def key(agent_id, domain, partner_identity = nil)
                 owner = partner_identity.to_s.dup.freeze unless partner_identity.nil?

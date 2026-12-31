@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +9,8 @@ module Legion
         module MirrorSystem
           module Helpers
             class MirrorSystem
+              include Legion::Logging::Helper
+
               include Constants
 
               attr_reader :observations, :repertoire, :fidelity_scores, :imitation_history
@@ -19,6 +23,7 @@ module Legion
               end
 
               def observe(agent_id:, action:, domain:, context: nil, outcome: nil)
+                log.debug("[mirror_system] action=#{__method__} phase=start")
                 key = observation_key(agent_id, action, domain)
                 if @observations.key?(key)
                   @observations[key].observe_again
@@ -38,6 +43,7 @@ module Legion
               end
 
               def imitate(action:, domain:, source_agent: nil)
+                log.debug("[mirror_system] action=#{__method__} phase=start")
                 candidates = if source_agent
                                observations_for_agent(source_agent).select { |o| o.action == action && o.domain == domain }
                              else
@@ -53,6 +59,7 @@ module Legion
               end
 
               def add_to_repertoire(action, domain, fidelity = DEFAULT_FIDELITY)
+                log.debug("[mirror_system] action=#{__method__} phase=start")
                 key = repertoire_key(action, domain)
                 if @repertoire.key?(key)
                   old = @repertoire[key][:fidelity]
@@ -65,6 +72,7 @@ module Legion
               end
 
               def update_fidelity(action:, domain:, success:)
+                log.debug("[mirror_system] action=#{__method__} phase=start")
                 key = repertoire_key(action, domain)
                 @fidelity_scores[key] ||= DEFAULT_FIDELITY
                 delta = success ? FIDELITY_LEARNING_RATE : -FIDELITY_LEARNING_RATE
@@ -92,6 +100,7 @@ module Legion
               end
 
               def decay_all
+                log.debug("[mirror_system] action=#{__method__} phase=start")
                 @observations.each_value(&:decay)
                 @observations.reject! { |_, o| o.faded? }
               end
@@ -116,8 +125,6 @@ module Legion
                   history_size:    @imitation_history.size
                 }
               end
-
-              private
 
               def observation_key(agent_id, action, domain)
                 :"#{agent_id}:#{action}:#{domain}"

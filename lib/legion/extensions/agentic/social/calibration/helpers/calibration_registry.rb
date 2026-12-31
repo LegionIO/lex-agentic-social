@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 require 'legion/extensions/agentic/social/calibration/helpers/calibration_store'
 
 module Legion
@@ -9,12 +11,15 @@ module Legion
         module Calibration
           module Helpers
             class CalibrationRegistry
+              include Legion::Logging::Helper
+
               def initialize(**)
                 @stores = {}
                 @mutex  = Mutex.new
               end
 
               def for(identity:, agent_id: nil, **)
+                log.debug("[calibration] action=#{__method__} phase=start")
                 key = scope(identity: identity, agent_id: agent_id)
                 @mutex.synchronize do
                   @stores[key] ||= Legion::Extensions::Agentic::Social::Calibration::Helpers::CalibrationStore.new(
@@ -24,6 +29,7 @@ module Legion
               end
 
               def erase_partner!(identity:, agent_id: nil, **)
+                log.debug("[calibration] action=#{__method__} phase=start")
                 key = scope(identity: identity, agent_id: agent_id)
                 @mutex.synchronize { @stores.delete(key)&.erase! }
                 true
@@ -34,14 +40,13 @@ module Legion
               end
 
               def to_apollo_entries_for(identity:, agent_id: nil, **)
+                log.debug("[calibration] action=#{__method__} phase=start")
                 key = scope(identity: identity, agent_id: agent_id)
                 store = @mutex.synchronize { @stores[key] }
                 return [] unless store
 
                 store.to_apollo_entries
               end
-
-              private
 
               def scope(identity:, agent_id:)
                 raise ArgumentError, 'identity is required' if identity.to_s.strip.empty?

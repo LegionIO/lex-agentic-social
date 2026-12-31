@@ -55,7 +55,6 @@ module Legion
 
             decision(reason: :confirm)
           end
-          private_class_method :eligibility
 
           def valid_history?(history:, now:, **)
             return false unless nonnegative?(value: now) && history.is_a?(Array) && history.size <= MAX_HISTORY
@@ -150,9 +149,6 @@ module Legion
           def decision(reason:, retry_at: nil, **)
             { eligible: reason == :confirm, reason: reason, retry_at: retry_at }
           end
-
-          private_class_method :valid_agent?, :nonnegative?, :digest?, :valid_hypothesis?, :valid_reason?, :valid_evidence?, :uncertain?,
-                               :withdrawn?, :cooldown, :decision
         end
       end
     end

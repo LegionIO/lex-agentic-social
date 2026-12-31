@@ -131,8 +131,6 @@ module Legion
             desire_priorities: { critical: 1.0, high: 0.75, medium: 0.5, low: 0.25, latent: 0.1 }
           }
         end
-
-        private_class_method :moral_reasoning_defaults, :attachment_defaults, :theory_of_mind_defaults
       end
     end
   end

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.12] - 2026-12-31
+
+### Changed
+- Keep local consent and legacy trust persistence on genuine named Data models with no connection passing or transactions; require legion-data 1.11.24.
+- Preserve legacy trust rows until writes are acknowledged, remove only unchanged observed rows, and surface partial migration failures.
+- Add native business-operation diagnostics and explicit local-only component policies while retaining existing runner operations and local actors.
+- Remove explicit non-runner method privacy while preserving positional and keyword call contracts.
+
 ## [0.2.11] - 2026-12-31
 
 ### Fixed

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 require 'legion/extensions/agentic/social/helpers/settings_validation'
 require 'legion/extensions/agentic/social/attachment/helpers/constants'
 
@@ -10,6 +12,8 @@ module Legion
         module Attachment
           module Helpers
             class AttachmentModel
+              include Legion::Logging::Helper
+
               attr_reader :agent_id, :attachment_strength, :attachment_style,
                           :bond_stage, :separation_tolerance, :interaction_count
 
@@ -25,6 +29,7 @@ module Legion
               end
 
               def update_from_signals(opts = {})
+                log.debug("[attachment] action=#{__method__} phase=start")
                 policy = Legion::Extensions::Agentic::Social.settings[:attachment]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.attachment!(policy: policy)
                 raw = policy[:strength_weights].sum { |key, weight| opts.fetch(key, 0.0) * weight }
@@ -39,6 +44,7 @@ module Legion
               end
 
               def update_stage!(**)
+                log.debug("[attachment] action=#{__method__} phase=start")
                 policy = Legion::Extensions::Agentic::Social.settings[:attachment]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.attachment!(policy: policy)
                 stages = Legion::Extensions::Agentic::Social::Attachment::Helpers::Constants::BOND_STAGES
@@ -53,6 +59,7 @@ module Legion
               end
 
               def derive_style!(opts = {})
+                log.debug("[attachment] action=#{__method__} phase=start")
                 policy = Legion::Extensions::Agentic::Social.settings[:attachment]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.attachment!(policy: policy)
                 frequency_variance    = opts.fetch(:frequency_variance, 0.0)

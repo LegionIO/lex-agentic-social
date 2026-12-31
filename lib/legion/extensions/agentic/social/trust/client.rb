@@ -16,8 +16,6 @@ module Legion
               @trust_map = Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap.new
             end
 
-            private
-
             attr_reader :trust_map
           end
         end

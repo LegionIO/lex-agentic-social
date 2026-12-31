@@ -66,6 +66,7 @@ module Legion
               end
 
               def record_advisory(advisory_id:, advisory_types:, applied: nil, identity: @identity, agent_id: @agent_id, **)
+                log.debug("[calibration] action=#{__method__} phase=start")
                 return false if @identity && identity&.to_s != @identity
                 return false unless agent_id&.to_s == @agent_id
 
@@ -77,6 +78,7 @@ module Legion
               end
 
               def evaluate_reaction(observation:, legacy_only: false, **)
+                log.debug("[calibration] action=#{__method__} phase=start")
                 return unless observation.is_a?(Hash)
 
                 feedback = Legion::Extensions::Agentic::Social::Calibration.feedback(**observation)
@@ -105,6 +107,7 @@ module Legion
               end
 
               def apply_claimed_feedback(receipt_id:, sequence:, advisory_types:, feedback:, applied:, **)
+                log.debug("[calibration] action=#{__method__} phase=start")
                 return { success: false, reason: :invalid_claim } unless valid_claim?(receipt_id: receipt_id, sequence: sequence,
                                                                                       feedback: feedback, applied: applied)
 
@@ -166,6 +169,7 @@ module Legion
               end
 
               def to_apollo_entries(**)
+                log.debug("[calibration] action=#{__method__} phase=start")
                 @mutex.synchronize do
                   return [] unless @receipts
 
@@ -186,6 +190,7 @@ module Legion
               end
 
               def from_apollo(store:, **)
+                log.debug("[calibration] action=#{__method__} phase=start")
                 tags = Legion::Extensions::Agentic::Social::Calibration::Helpers::Constants::WEIGHTS_TAGS + scope_tags
                 result = store.query(text: 'bond calibration weights', tags: tags)
                 return false unless result[:success] && result[:results]&.any?
@@ -208,6 +213,7 @@ module Legion
               # GAIA supplies already scoped rows. Validate the complete snapshot
               # before installing any part, keeping in-flight receipts intact.
               def restore!(snapshot:, history: nil, **)
+                log.debug("[calibration] action=#{__method__} phase=start")
                 @mutex.synchronize do
                   return false unless @receipts && valid_snapshot?(snapshot)
                   return false unless history.nil? || valid_history?(history: history)
@@ -227,8 +233,6 @@ module Legion
                   true
                 end
               end
-
-              private
 
               def restored_claims(snapshot:)
                 claims = snapshot.fetch(:claims, [])
