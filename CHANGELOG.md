@@ -5,6 +5,7 @@
 ### Fixed
 - Fully qualify sibling helper references in social runners and the shared spec setup so constant lookup remains explicit across nested components.
 - Update the README to the current release version.
+- Compile SQLite against the active ABI on Ruby 4.1 previews so the complete persistence suite runs without incompatible precompiled extensions.
 
 ## [0.2.7] - 2026-12-27
 

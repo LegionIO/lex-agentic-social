@@ -208,7 +208,7 @@ clarification cooldown are expected decisions.
 
 ## Development
 
-The Gemfile uses sibling checkouts of Data, LLM, MCP and the LLM extension when present. Pull request checks use the same pinned LLM revision for CI and security while the keyword chat helper awaits publication. Other installations resolve the gemspec dependencies from RubyGems.
+The Gemfile uses sibling checkouts of Data, LLM, MCP and the LLM extension when present. Pull request checks use the same pinned LLM revision for CI and security while the keyword chat helper awaits publication. Other installations resolve the gemspec dependencies from RubyGems. Ruby 4.1 preview development installs compile SQLite against the active preview ABI.
 
 ```bash
 bundle install
