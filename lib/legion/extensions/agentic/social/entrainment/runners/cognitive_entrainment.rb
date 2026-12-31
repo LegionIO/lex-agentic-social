@@ -119,7 +119,7 @@ module Legion
               private
 
               def engine
-                @engine ||= Helpers::EntrainmentEngine.new
+                @engine ||= Legion::Extensions::Agentic::Social::Entrainment::Helpers::EntrainmentEngine.new
               end
             end
           end

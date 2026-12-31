@@ -42,7 +42,7 @@ module Legion
 
               def conduct_apprenticeship_session(apprenticeship_id:, method:, success:, **)
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
-                unless Helpers::ApprenticeshipModel::METHODS.include?(method.to_sym)
+                unless Legion::Extensions::Agentic::Social::Apprenticeship::Helpers::ApprenticeshipModel::METHODS.include?(method.to_sym)
                   log.warn("[apprenticeship] action=#{__method__} reason=invalid_method")
                   return { success: false, reason: :invalid_method }
                 end
@@ -154,7 +154,7 @@ module Legion
               private
 
               def engine
-                @engine ||= Helpers::ApprenticeshipEngine.new
+                @engine ||= Legion::Extensions::Agentic::Social::Apprenticeship::Helpers::ApprenticeshipEngine.new
               end
             end
           end

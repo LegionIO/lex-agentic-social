@@ -125,7 +125,7 @@ module Legion
               private
 
               def default_engine
-                @default_engine ||= Helpers::SymbiosisEngine.new
+                @default_engine ||= Legion::Extensions::Agentic::Social::Symbiosis::Helpers::SymbiosisEngine.new
               end
             end
           end

@@ -15,8 +15,8 @@ module Legion
 
               def attribute_belief(agent_id:, subject:, content:, confidence: nil, depth: 0, about_agent_id: nil, **)
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
-                depth = [depth.to_i, Helpers::Constants::MAX_RECURSION_DEPTH].min
-                conf  = confidence || Helpers::Constants::DEFAULT_CONFIDENCE
+                depth = [depth.to_i, Legion::Extensions::Agentic::Social::Mentalizing::Helpers::Constants::MAX_RECURSION_DEPTH].min
+                conf  = confidence || Legion::Extensions::Agentic::Social::Mentalizing::Helpers::Constants::DEFAULT_CONFIDENCE
                 belief = mental_model.attribute_belief(
                   agent_id:       agent_id,
                   subject:        subject,
@@ -122,7 +122,7 @@ module Legion
               private
 
               def mental_model
-                @mental_model ||= Helpers::MentalModel.new
+                @mental_model ||= Legion::Extensions::Agentic::Social::Mentalizing::Helpers::MentalModel.new
               end
             end
           end

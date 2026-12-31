@@ -15,7 +15,7 @@ module Legion
 
               def register_model_agent(agent_id:, domain:, prestige: nil, **)
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
-                init_prestige = prestige || Helpers::Constants::DEFAULT_PRESTIGE
+                init_prestige = prestige || Legion::Extensions::Agentic::Social::SocialLearning::Helpers::Constants::DEFAULT_PRESTIGE
                 log.debug "[social_learning] register_model agent=#{agent_id} domain=#{domain} prestige=#{init_prestige}"
                 model = engine.register_model(agent_id: agent_id, domain: domain, prestige: init_prestige)
                 reply = { success: true, model: model.to_h }
@@ -142,7 +142,7 @@ module Legion
               private
 
               def engine
-                @engine ||= Helpers::SocialLearningEngine.new
+                @engine ||= Legion::Extensions::Agentic::Social::SocialLearning::Helpers::SocialLearningEngine.new
               end
             end
           end

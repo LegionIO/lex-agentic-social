@@ -110,7 +110,7 @@ module Legion
 
                 reply = stats.merge(
                   verdict_distribution: verdict_distribution(stats[:verdict_counts]),
-                  foundation_weights:   Helpers::Constants::MORAL_FOUNDATIONS.transform_values { |v| v[:weight] }
+                  foundation_weights:   Legion::Extensions::Agentic::Social::Conscience::Helpers::Constants::MORAL_FOUNDATIONS.transform_values { |v| v[:weight] }
                 )
                 elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
                 log.info("[conscience] action=#{__method__} evaluations=#{stats[:total_evaluations]} duration_ms=#{elapsed_ms.round(3)}")
@@ -120,7 +120,7 @@ module Legion
               private
 
               def moral_store
-                @moral_store ||= Helpers::MoralStore.new
+                @moral_store ||= Legion::Extensions::Agentic::Social::Conscience::Helpers::MoralStore.new
               end
 
               def infer_last_verdict(action)

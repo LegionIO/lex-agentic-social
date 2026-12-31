@@ -126,7 +126,7 @@ module Legion
               private
 
               def joint_focus_manager
-                @joint_focus_manager ||= Helpers::JointFocusManager.new
+                @joint_focus_manager ||= Legion::Extensions::Agentic::Social::JointAttention::Helpers::JointFocusManager.new
               end
             end
           end

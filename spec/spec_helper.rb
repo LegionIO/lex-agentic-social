@@ -25,7 +25,7 @@ module Legion
 
     module Actors
       class Every
-        include Helpers::Lex
+        include Legion::Extensions::Helpers::Lex
 
         # Model the host DSL accessor: a no-argument read returns the stored
         # switch and a positional write stores it, so a spec can prove an
@@ -44,7 +44,7 @@ module Legion
       end
 
       class Once
-        include Helpers::Lex
+        include Legion::Extensions::Helpers::Lex
       end
     end
   end

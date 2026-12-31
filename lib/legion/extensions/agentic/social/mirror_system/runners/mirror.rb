@@ -128,7 +128,7 @@ module Legion
               private
 
               def mirror_system
-                @mirror_system ||= Helpers::MirrorSystem.new
+                @mirror_system ||= Legion::Extensions::Agentic::Social::MirrorSystem::Helpers::MirrorSystem.new
               end
             end
           end

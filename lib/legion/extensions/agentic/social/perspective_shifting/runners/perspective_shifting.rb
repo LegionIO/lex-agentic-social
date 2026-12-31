@@ -16,7 +16,7 @@ module Legion
 
               # --- Perspective management ---
 
-              def add_perspective(name:, type: :stakeholder, priorities: [], empathy: Helpers::Constants::DEFAULT_EMPATHY,
+              def add_perspective(name:, type: :stakeholder, priorities: [], empathy: Legion::Extensions::Agentic::Social::PerspectiveShifting::Helpers::Constants::DEFAULT_EMPATHY,
                                   bias: nil, expertise_domains: [], engine: nil, **)
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
                 log.debug("[perspective_shifting] action=#{__method__} custom_engine=#{!engine.nil?}")
@@ -137,7 +137,7 @@ module Legion
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
                 eng       = engine || shifting_engine
                 score     = eng.perspective_agreement(situation_id: situation_id)
-                label     = Helpers::Constants.agreement_label(score)
+                label     = Legion::Extensions::Agentic::Social::PerspectiveShifting::Helpers::Constants.agreement_label(score)
                 log.debug "[perspective_shifting] agreement situation=#{situation_id[0..7]} score=#{score.round(2)} label=#{label}"
                 reply = { success: true, situation_id: situation_id, agreement: score, label: label }
                 elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
@@ -160,7 +160,7 @@ module Legion
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
                 eng   = engine || shifting_engine
                 score = eng.coverage_score(situation_id: situation_id)
-                label = Helpers::Constants.coverage_label(score)
+                label = Legion::Extensions::Agentic::Social::PerspectiveShifting::Helpers::Constants.coverage_label(score)
                 log.debug "[perspective_shifting] coverage situation=#{situation_id[0..7]} score=#{score.round(2)} label=#{label}"
                 reply = { success: true, situation_id: situation_id, coverage: score, label: label }
                 elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
@@ -234,7 +234,7 @@ module Legion
               private
 
               def shifting_engine
-                @shifting_engine ||= Helpers::ShiftingEngine.new
+                @shifting_engine ||= Legion::Extensions::Agentic::Social::PerspectiveShifting::Helpers::ShiftingEngine.new
               end
             end
           end

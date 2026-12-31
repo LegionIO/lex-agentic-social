@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.8] - 2026-12-31
+
+### Fixed
+- Fully qualify sibling helper references in social runners and the shared spec setup so constant lookup remains explicit across nested components.
+- Update the README to the current release version.
+
 ## [0.2.7] - 2026-12-27
 
 ### Changed
