@@ -17,7 +17,7 @@ module Legion
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
                 known = engine.pairings_for(agent_id: agent_a).select { |pairing| pairing.domain == domain }
                 pairing = engine.create_pairing(agent_a: agent_a, agent_b: agent_b, domain: domain)
-                created = known.none? { |candidate| candidate.involves?(agent_b) }
+                created = known.none? { |candidate| candidate.id == pairing.id }
                 log.debug '[cognitive_entrainment] pairing ' \
                           "#{agent_a}<->#{agent_b} domain=#{domain} id=#{pairing.id[0..7]}"
                 reply = { success: true, pairing_id: pairing.id, agent_a: agent_a,

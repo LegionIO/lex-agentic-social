@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.9] - 2026-12-31
+
+### Fixed
+- Report a replacement entrainment pairing as newly created when capacity eviction returns a new pairing ID.
+
 ## [0.2.8] - 2026-12-31
 
 ### Fixed

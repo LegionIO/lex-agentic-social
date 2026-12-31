@@ -22,6 +22,14 @@ RSpec.describe Legion::Extensions::Agentic::Social::Entrainment::Runners::Cognit
       second = runner_host.create_entrainment_pairing(agent_a: 'beta', agent_b: 'alpha', domain: :reasoning)
       expect(second).to include(success: true, pairing_id: first[:pairing_id], created: false)
     end
+
+    it 'reports a capacity replacement as newly created' do
+      stub_const('Legion::Extensions::Agentic::Social::Entrainment::Helpers::Constants::MAX_PAIRINGS', 1)
+      first = runner_host.create_entrainment_pairing(agent_a: 'alpha', agent_b: 'beta', domain: :reasoning)
+      second = runner_host.create_entrainment_pairing(agent_a: 'alpha', agent_b: 'beta', domain: :reasoning)
+      expect(second).to include(success: true, created: true)
+      expect(second[:pairing_id]).not_to eq(first[:pairing_id])
+    end
   end
 
   describe '#record_entrainment_interaction' do

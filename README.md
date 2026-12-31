@@ -1,6 +1,6 @@
 # lex-agentic-social
 
-Version 0.2.8 brings social cognition, governance and multi-agent interaction together under `Legion::Extensions::Agentic::Social`.
+Version 0.2.9 brings social cognition, governance and multi-agent interaction together under `Legion::Extensions::Agentic::Social`.
 
 ## Sub-Modules
 
