@@ -14,6 +14,7 @@ module Legion
               include Legion::Logging::Helper
 
               def observe_action(agent_id:, action_type:, context: {}, emotional_valence: 0.0, engine: nil, **)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
                 eng = engine || mirror_engine
 
                 unless Legion::Extensions::Agentic::Social::Mirror::Helpers::Constants::ACTION_TYPES.include?(action_type.to_sym)
@@ -32,13 +33,21 @@ module Legion
                 log.debug "[cognitive_mirror] observed action=#{event.action_type} " \
                           "agent=#{agent_id} resonance_tier=#{resonance_label}"
 
-                { success: true, event: event.to_h, resonance_tier: resonance_label }
+                reply = { success: true, event: event.to_h, resonance_tier: resonance_label }
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.info("[mirror] action=#{__method__} resonance_tier=#{resonance_label} duration_ms=#{elapsed_ms.round(3)}")
+                reply
               end
 
               def list_events(agent_id: nil, engine: nil, **)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+                log.debug("[mirror] action=#{__method__} custom_engine=#{!engine.nil?}")
                 eng = engine || mirror_engine
                 events = agent_id ? eng.events_for(agent_id) : eng.events
-                { success: true, events: events.map(&:to_h), count: events.size }
+                reply = { success: true, events: events.map(&:to_h), count: events.size }
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.info("[mirror] action=#{__method__} count=#{reply[:count]} duration_ms=#{elapsed_ms.round(3)}")
+                reply
               end
 
               private

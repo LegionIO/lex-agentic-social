@@ -16,8 +16,6 @@ module Legion
               @conflict_log = Legion::Extensions::Agentic::Social::Conflict::Helpers::ConflictLog.new
             end
 
-            private
-
             attr_reader :conflict_log
           end
         end

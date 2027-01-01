@@ -24,8 +24,6 @@ module Legion
               { tags: tags, source_channel: 'gaia', access_scope: 'private', identity_principal_id: nil }
             end
 
-            private
-
             def subject_role(identity:)
               return :standalone unless defined?(Legion::Gaia)
 

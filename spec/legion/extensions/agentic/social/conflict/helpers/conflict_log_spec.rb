@@ -229,4 +229,57 @@ RSpec.describe Legion::Extensions::Agentic::Social::Conflict::Helpers::ConflictL
       expect(log.count).to eq(2)
     end
   end
+
+  describe '#evict' do
+    let(:now) { Time.utc(2026, 12, 31) }
+    let(:ids) do
+      Array.new(3) do |index|
+        id = log.record(parties: parties, severity: severity, description: description)
+        log.conflicts[id][:created_at] = now - 40 + index
+        id
+      end
+    end
+
+    before do
+      stub_const('Legion::Extensions::Agentic::Social::Conflict::Helpers::ConflictLog::MAX_CONFLICTS', 3)
+      allow(Time).to receive(:now).and_return(now)
+    end
+
+    it 'keeps the cap boundary and removes only the oldest active entries on repeated overflow' do
+      retained = ids.dup
+      expect(log.evict).to be_nil
+      expect(log.conflicts.keys).to eq(retained)
+      2.times do
+        retained << log.record(parties: parties, severity: severity, description: description)
+        expect(log.evict).to be_nil
+        expect(log.conflicts.keys).to eq(retained.last(3))
+      end
+    end
+
+    it 'removes resolved entries by resolution age before older active entries' do
+      log.resolve(ids[1], outcome: :agreement)
+      log.conflicts[ids[1]][:resolved_at] = now - 10
+      log.resolve(ids[2], outcome: :agreement)
+      log.conflicts[ids[2]][:resolved_at] = now - 20
+      added = log.record(parties: parties, severity: severity, description: description)
+      log.evict
+      expect(log.conflicts.keys).to eq([ids[0], ids[1], added])
+      newest = log.record(parties: parties, severity: severity, description: description)
+      log.evict
+      expect(log.conflicts.keys).to eq([ids[0], added, newest])
+    end
+
+    it 'expires old resolutions first while retaining the exact retention boundary and active entries' do
+      cutoff = now - (described_class::RESOLVED_RETENTION_DAYS * 86_400)
+      log.resolve(ids[0], outcome: :agreement)
+      log.conflicts[ids[0]][:resolved_at] = cutoff - 1
+      log.resolve(ids[1], outcome: :agreement)
+      log.conflicts[ids[1]][:resolved_at] = cutoff
+      added = log.record(parties: parties, severity: severity, description: description)
+      2.times do
+        expect(log.evict).to be_nil
+        expect(log.conflicts.keys).to eq([ids[1], ids[2], added])
+      end
+    end
+  end
 end

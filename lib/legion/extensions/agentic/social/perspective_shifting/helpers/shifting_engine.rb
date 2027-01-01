@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 require 'securerandom'
 
 module Legion
@@ -9,6 +11,8 @@ module Legion
         module PerspectiveShifting
           module Helpers
             class ShiftingEngine
+              include Legion::Logging::Helper
+
               attr_reader :perspectives, :situations
 
               def initialize
@@ -18,6 +22,7 @@ module Legion
 
               def add_perspective(name:, type: :stakeholder, priorities: [], empathy: Constants::DEFAULT_EMPATHY,
                                   bias: nil, expertise_domains: [])
+                log.debug("[perspective_shifting] action=#{__method__} phase=start")
                 return { error: :too_many_perspectives } if @perspectives.size >= Constants::MAX_PERSPECTIVES
                 return { error: :invalid_type } unless Constants::PERSPECTIVE_TYPES.include?(type)
 
@@ -38,6 +43,7 @@ module Legion
               end
 
               def add_situation(content:)
+                log.debug("[perspective_shifting] action=#{__method__} phase=start")
                 return { error: :too_many_situations } if @situations.size >= Constants::MAX_SITUATIONS
 
                 id = SecureRandom.uuid
@@ -47,6 +53,7 @@ module Legion
 
               def generate_view(situation_id:, perspective_id:, valence: 0.0,
                                 concerns: [], opportunities: [], confidence: 0.5)
+                log.debug("[perspective_shifting] action=#{__method__} phase=start")
                 situation = @situations[situation_id]
                 perspective = @perspectives[perspective_id]
 
@@ -109,6 +116,7 @@ module Legion
               end
 
               def synthesize(situation_id:)
+                log.debug("[perspective_shifting] action=#{__method__} phase=start")
                 views = views_for_situation(situation_id: situation_id)
                 return { error: :insufficient_views } if views.size < Constants::MIN_PERSPECTIVES_FOR_SYNTHESIS
 

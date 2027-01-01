@@ -30,6 +30,16 @@ RSpec.describe Legion::Extensions::Agentic::Social::Initiative do
     expect(evaluate(hypothesis: row)).to eq(eligible: true, reason: :confirm, retry_at: nil)
   end
 
+  it 'distinguishes a valid clarification from unusable evidence in the decision log' do
+    logger = described_class.log
+    expect(logger).to receive(:debug).with(include('enabled=true history=0')).twice.and_call_original
+    expect(logger).to receive(:info).with(match(/eligible=true reason=confirm duration_ms=\d/)).and_call_original
+    expect(logger).to receive(:warn).with(include('eligible=false reason=invalid')).and_call_original
+    expect(logger).not_to receive(:info).with(include(candidate[:id])).and_call_original
+    evaluate
+    evaluate(hypothesis: candidate.merge(source: 'tool'))
+  end
+
   it 'requires explicit opt-in with valid agent and owner scope' do
     expect(described_class.evaluate).to include(eligible: false, reason: :disabled)
     [false, nil, 'true', 1].each { |flag| expect(evaluate(enabled: flag)).to include(eligible: false, reason: :disabled) }
@@ -61,6 +71,19 @@ RSpec.describe Legion::Extensions::Agentic::Social::Initiative do
     explicit = high.merge(source: 'explicit')
     expect(evaluate(hypothesis: explicit)).to include(eligible: false, reason: :not_uncertain)
     expect(evaluate(hypothesis: explicit.merge(reason: 'conflicting_values'))).to include(eligible: true)
+  end
+
+  it 'asks about using a matched reference only for a still open decision on a human need' do
+    row = candidate.merge(kind: 'need', source: 'explicit', confidence: 0.99, reason: 'reference_choice', supported: true, unresolved: true)
+    expect(evaluate(hypothesis: row)).to eq(eligible: true, reason: :confirm, retry_at: nil)
+    expect(evaluate(hypothesis: row, enabled: false)).to include(eligible: false, reason: :disabled)
+    expect(evaluate(hypothesis: row, history: [event(name: 'declined')])).to include(eligible: false, reason: :declined)
+    expect(evaluate(hypothesis: row, history: [event(name: 'asked')])).to include(eligible: false, reason: :recent)
+    expect(evaluate(hypothesis: row.merge(relevance: 0.2))).to include(eligible: false, reason: :irrelevant)
+    [{ kind: 'preference' }, { supported: false }, { unresolved: false }, { supported: 'true' }, { evidence_ids: [] }].each do |change|
+      expect(evaluate(hypothesis: row.merge(change))).to include(eligible: false, reason: :invalid)
+    end
+    expect(evaluate(hypothesis: row.except(:evidence_ids))).to include(eligible: false, reason: :invalid)
   end
 
   it 'does not infer re-enablement from engagement, time or an earlier enable event' do

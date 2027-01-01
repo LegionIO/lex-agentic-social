@@ -2,6 +2,10 @@
 
 require 'spec_helper'
 require 'legion/extensions/agentic/social/consent/actors/tier_evaluation'
+require 'legion/extensions/agentic/social/joint_attention/actors/decay'
+require 'legion/extensions/agentic/social/mentalizing/actors/decay'
+require 'legion/extensions/agentic/social/mirror/actors/resonance_decay'
+require 'legion/extensions/agentic/social/mirror_system/actors/decay'
 require 'legion/extensions/agentic/social/trust/actors/decay'
 require 'legion/extensions/agentic/social/governance/actors/vote_timeout'
 
@@ -103,7 +107,7 @@ RSpec.describe 'Social deployment settings' do
   it 'limits groups and reciprocity and applies reputation and cohesion settings to real signals' do
     social[:social_graph] = {
       max_groups: 1, reciprocity_window: 1, initial_reputation: 0, initial_cohesion: 0.8,
-      reputation_alpha: 1, violation_penalty: 0, partner_signal: 0.9, mesh_peer_weight: 0.2,
+      reputation_alpha: 1, violation_penalty: 0, mesh_peer_weight: 0.2,
       reputation_weights: { reliability: 0.5, competence: 0 },
       standing_thresholds: { respected: 0.45 }, cohesion_thresholds: { tight: 0.6 }
     }
@@ -114,12 +118,46 @@ RSpec.describe 'Social deployment settings' do
     expect(client.report_violation(group_id: 'new', type: :defection, agent_id: 'peer')[:cohesion]).to eq(0.8)
     client.record_exchange(agent_id: 'peer', action: :help, direction: :given)
     client.update_social(tick_results: { mesh_interface: { peer_count: 3 } }, human_observations: [{ identity: 'peer', bond_role: :partner }])
+    expect(client.agent_reputation(agent_id: 'peer')).to include(error: 'unknown agent')
+    expect(client.reciprocity_status(agent_id: 'peer')).to include(given: 1, received: 0)
+    client.update_reputation(agent_id: 'peer', dimension: :reliability, signal: 0.9)
+    client.record_exchange(agent_id: 'peer', action: :help, direction: :received)
     expect(client.group_status(group_id: 'new')).to include(cohesion: 0.6, cohesion_level: :tight)
     expect(client.agent_reputation(agent_id: 'peer')).to include(standing: :respected, composite: 0.45)
     expect(client.reciprocity_status(agent_id: 'peer')).to include(given: 0, received: 1)
     social[:social_graph][:reputation_alpha] = 0
     client.update_reputation(agent_id: 'peer', dimension: :reliability, signal: 0)
     expect(client.agent_reputation(agent_id: 'peer')[:composite]).to eq(0.45)
+  end
+
+  [
+    [Legion::Extensions::Agentic::Social::JointAttention::Actor::Decay, :joint_attention, 120],
+    [Legion::Extensions::Agentic::Social::Mentalizing::Actor::Decay, :mentalizing, 300],
+    [Legion::Extensions::Agentic::Social::MirrorSystem::Actor::Decay, :mirror_system, 120]
+  ].each do |timer, section, default|
+    describe "#{section}.decay_interval_seconds" do
+      subject(:actor) { timer.allocate }
+
+      it 'keeps the local schedule independent of mirror resonance' do
+        social[:mirror] = { decay_interval_seconds: 90 }
+        expect(actor.time).to eq(default)
+        social[section] = { decay_interval_seconds: 17 }
+        expect(actor.time).to eq(17)
+        expect(Legion::Extensions::Agentic::Social::Mirror::Actor::ResonanceDecay.allocate.time).to eq(90)
+        expect(actor.use_runner?).to be(false)
+        expect(actor.run_now?).to be(false)
+        expect(actor.runner_class.public_method_defined?(actor.runner_function)).to be(true)
+      end
+
+      it 'rejects nonpositive or noninteger intervals and malformed sections' do
+        [nil, false, '17', 0, -1, 0.25, Float::INFINITY, Float::NAN].each do |value|
+          social[section] = { decay_interval_seconds: value }
+          expect { actor.time }.to raise_error(ArgumentError, /#{section}.decay_interval_seconds/)
+        end
+        social[section] = false
+        expect { actor.time }.to raise_error(ArgumentError, /#{section}.decay_interval_seconds/)
+      end
+    end
   end
 
   it 'reads timer intervals from the correct section as settings change' do

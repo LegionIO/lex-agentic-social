@@ -12,12 +12,17 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
     ]
   end
 
+  def assistant_response(message:, **)
+    Legion::LLM::Inference::Response.build(
+      request_id: 'request', conversation_id: 'thread', stop: { reason: :end_turn }, message: { role: :assistant }.merge(message)
+    )
+  end
+
   before { allow(Legion::LLM).to receive(:started?).and_return(true) }
 
-  it 'uses the native connectivity and chat helper for direct calls' do
-    expect(described_class.method(:llm_connected?).owner).to eq(Legion::LLM::Helper)
-    expect(described_class.method(:llm_chat).owner).to eq(Legion::LLM::Helper)
-    expect(described_class.llm_connected?).to be(true)
+  it 'uses direct canonical chat without the LLM helper wrapper' do
+    expect(described_class.singleton_class.ancestors).to include(Legion::Logging::Helper)
+    expect(described_class.singleton_class.ancestors).not_to include(Legion::LLM::Helper)
   end
 
   it 'skips both prompts when the inference service has not started' do
@@ -49,7 +54,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
         REASONING: This action demonstrates care for others and promotes fairness. It strengthens the foundational values of justice and compassion.
         IMPACT: care=0.3 | fairness=0.2 | loyalty=-0.1 | authority=0.0 | sanctity=0.1 | liberty=0.15
       TEXT
-      double(message: { content: content })
+      assistant_response(message: { content: content })
     end
 
     before do
@@ -82,7 +87,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
 
     it 'ignores invalid foundation names and nonnumeric impact values' do
       text = "REASONING: Test\nIMPACT: care=bad | unknown=0.5 | fairness=5 | liberty=-8"
-      allow(Legion::LLM).to receive(:chat).and_return(double(message: { content: text }))
+      allow(Legion::LLM).to receive(:chat).and_return(assistant_response(message: { content: text }))
       result = enhancer.evaluate_action(action: :test, description: 'test', foundations: foundations)
       expect(result[:foundation_impacts]).to eq(fairness: 1.0, liberty: -1.0)
     end
@@ -125,7 +130,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
 
     context 'when response has no content' do
       before do
-        allow(Legion::LLM).to receive(:chat).and_return(double(message: { content: nil }))
+        allow(Legion::LLM).to receive(:chat).and_return(assistant_response(message: { content: nil }))
       end
 
       it 'returns nil' do
@@ -140,7 +145,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
 
     context 'when response has malformed IMPACT line' do
       before do
-        bad_response = double(message: { content: 'REASONING: some text only, no IMPACT line' })
+        bad_response = assistant_response(message: { content: 'REASONING: some text only, no IMPACT line' })
         allow(Legion::LLM).to receive(:chat).and_return(bad_response)
       end
 
@@ -156,19 +161,24 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
           REASONING: Native dispatch evaluated this action as broadly positive.
           IMPACT: care=0.4 | fairness=0.3 | loyalty=0.1 | authority=0.0 | sanctity=0.2 | liberty=0.1
         TEXT
-        Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'thread', message: { role: :assistant, content: content })
+        Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'thread', stop: { reason: :stop_sequence },
+                                               message: { role: :assistant, content: content })
       end
 
       before do
         allow(Legion::LLM).to receive(:chat).and_return(native_response)
       end
 
-      it 'sends the user prompt and system instructions once without enabling tools or selecting a provider' do
-        expect(described_class).to receive(:llm_chat).once.and_call_original
-        expect(Legion::LLM).to receive(:chat).once.with(
-          hash_including(message: a_string_including('Helping someone in need'), system: described_class::SYSTEM_PROMPT,
-                         debate: false, tools: [], tool_choice: { mode: :none }, model: nil, provider: nil)
-        ).and_return(native_response)
+      it 'sends the user prompt and system instructions once with registered tools available' do
+        expect(Legion::LLM).to receive(:chat).once do |**arguments|
+          expect(arguments).to include(
+            message: a_string_including('Helping someone in need'), system: described_class::SYSTEM_PROMPT,
+            caller: { extension: 'lex-agentic-social', mode: :moral_reasoning }, debate: false
+          )
+          expect(arguments).not_to have_key(:tools)
+          expect(arguments).not_to have_key(:tool_choice)
+          native_response
+        end
         enhancer.evaluate_action(
           action:      :help_stranger,
           description: 'Helping someone in need',
@@ -208,7 +218,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
         CONFIDENCE: 0.82
         REASONING: From a care ethics perspective, prioritizing the wellbeing of those directly affected aligns with the core principle of nurturing relationships and responding to vulnerability.
       TEXT
-      double(message: { content: content })
+      assistant_response(message: { content: content })
     end
 
     before do
@@ -230,7 +240,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
 
     it 'declines a recommendation with malformed confidence' do
       text = "CHOSEN: opt_a\nCONFIDENCE: 0.8.1\nREASONING: Test"
-      allow(Legion::LLM).to receive(:chat).and_return(double(message: { content: text }))
+      allow(Legion::LLM).to receive(:chat).and_return(assistant_response(message: { content: text }))
       expect(enhancer.resolve_dilemma(dilemma_description: 'Test', options: options, framework: :care)).to be_nil
     end
 
@@ -261,7 +271,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
 
     context 'when response is malformed' do
       before do
-        bad_response = double(message: { content: 'This is just some text without any format markers.' })
+        bad_response = assistant_response(message: { content: 'This is just some text without any format markers.' })
         allow(Legion::LLM).to receive(:chat).and_return(bad_response)
       end
 
@@ -282,19 +292,24 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
           CONFIDENCE: 0.75
           REASONING: Native dispatch selected option b based on deontological constraints.
         TEXT
-        Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'thread', message: { role: :assistant, content: content })
+        Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'thread', stop: { reason: :stop_sequence },
+                                               message: { role: :assistant, content: content })
       end
 
       before do
         allow(Legion::LLM).to receive(:chat).and_return(native_response)
       end
 
-      it 'sends the user prompt and system instructions once without enabling tools or selecting a provider' do
-        expect(described_class).to receive(:llm_chat).once.and_call_original
-        expect(Legion::LLM).to receive(:chat).once.with(
-          hash_including(message: a_string_including('Should the agent reveal sensitive information?'), system: described_class::SYSTEM_PROMPT,
-                         debate: false, tools: [], tool_choice: { mode: :none }, model: nil, provider: nil)
-        ).and_return(native_response)
+      it 'sends the user prompt and system instructions once with registered tools available' do
+        expect(Legion::LLM).to receive(:chat).once do |**arguments|
+          expect(arguments).to include(
+            message: a_string_including('Should the agent reveal sensitive information?'), system: described_class::SYSTEM_PROMPT,
+            caller: { extension: 'lex-agentic-social', mode: :moral_reasoning }, debate: false
+          )
+          expect(arguments).not_to have_key(:tools)
+          expect(arguments).not_to have_key(:tool_choice)
+          native_response
+        end
         enhancer.resolve_dilemma(
           dilemma_description: 'Should the agent reveal sensitive information?',
           options:             options,

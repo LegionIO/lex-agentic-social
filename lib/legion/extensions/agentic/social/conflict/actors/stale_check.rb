@@ -21,7 +21,9 @@ module Legion
               def time
                 policy = Legion::Extensions::Agentic::Social.settings[:conflict]
                 Legion::Extensions::Agentic::Social::Helpers::SettingsValidation.conflict!(policy: policy)
-                policy[:stale_check_interval_seconds]
+                seconds = policy[:stale_check_interval_seconds]
+                log.debug("Timer function=#{runner_function} interval_seconds=#{seconds}")
+                seconds
               end
 
               def run_now?

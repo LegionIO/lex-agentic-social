@@ -15,6 +15,8 @@ module Legion
               include Legion::Logging::Helper
 
               def update_theory_of_mind(tick_results: {}, human_observations: [], identity: nil, **)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+                log.debug("[theory_of_mind] action=#{__method__} observations=#{human_observations.is_a?(Array) ? human_observations.size : :invalid}")
                 extract_social_observations(tick_results)
                 extract_mesh_observations(tick_results)
                 process_tom_human_observations(human_observations, identity: identity)
@@ -23,65 +25,114 @@ module Legion
                 log.debug "[tom] agents=#{tracker.agents_tracked} " \
                           "beliefs=#{tracker.total_beliefs} accuracy=#{tracker.avg_prediction_accuracy}"
 
-                tracker.to_h
+                reply = tracker.to_h
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.info("[theory_of_mind] action=#{__method__} agents=#{tracker.agents_tracked} beliefs=#{tracker.total_beliefs} " \
+                         "duration_ms=#{elapsed_ms.round(3)}")
+                reply
               end
 
               def observe_agent(agent_id:, observations: {}, **)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
                 apply_belief_observation(agent_id, observations)
                 apply_desire_observation(agent_id, observations)
                 apply_intention_observation(agent_id, observations)
 
                 log.debug "[tom] observed agent=#{agent_id}"
-                { success: true, model: tracker.model_for(agent_id).to_h }
+                reply = { success: true, model: tracker.model_for(agent_id).to_h }
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.info("[theory_of_mind] action=#{__method__} observed=true duration_ms=#{elapsed_ms.round(3)}")
+                reply
               end
 
               def predict_behavior(agent_id:, context: {}, **)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
                 prediction = tracker.predict_behavior(agent_id: agent_id, context: context)
-                return { error: 'unknown agent' } unless prediction
+                unless prediction
+                  log.warn("[theory_of_mind] action=#{__method__} reason=unknown_agent")
+                  return { error: 'unknown agent' }
+                end
 
                 log.debug "[tom] predicted action for #{agent_id}: #{prediction[:predicted_action]}"
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.info("[theory_of_mind] action=#{__method__} predicted=true duration_ms=#{elapsed_ms.round(3)}")
                 prediction
               end
 
               def record_outcome(agent_id:, outcome:, prediction_id: nil, **)
-                return { error: 'unknown agent' } unless tracker.agent_models.key?(agent_id)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+                unless tracker.agent_models.key?(agent_id)
+                  log.warn("[theory_of_mind] action=#{__method__} reason=unknown_agent")
+                  return { error: 'unknown agent' }
+                end
 
                 result = tracker.record_prediction_outcome(agent_id: agent_id, prediction_id: prediction_id, outcome: outcome)
-                return { error: 'unmatched prediction or invalid outcome' } unless result
+                unless result
+                  log.warn("[theory_of_mind] action=#{__method__} reason=unmatched_prediction_or_invalid_outcome")
+                  return { error: 'unmatched prediction or invalid outcome' }
+                end
 
                 log.debug '[tom] prediction outcome recorded'
-                { success: true, accuracy: tracker.model_for(agent_id).prediction_accuracy.round(4) }
+                reply = { success: true, accuracy: tracker.model_for(agent_id).prediction_accuracy.round(4) }
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.info("[theory_of_mind] action=#{__method__} accuracy=#{reply[:accuracy]} duration_ms=#{elapsed_ms.round(3)}")
+                reply
               end
 
               def check_false_beliefs(agent_id:, known_truths:, **)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
                 false_beliefs = tracker.false_belief_check(agent_id: agent_id, known_truths: known_truths)
-                return { error: 'unknown agent' } unless false_beliefs
+                unless false_beliefs
+                  log.warn("[theory_of_mind] action=#{__method__} reason=unknown_agent")
+                  return { error: 'unknown agent' }
+                end
 
                 log.debug "[tom] false beliefs for #{agent_id}: #{false_beliefs.size}"
-                { agent_id: agent_id, false_beliefs: false_beliefs, count: false_beliefs.size }
+                reply = { agent_id: agent_id, false_beliefs: false_beliefs, count: false_beliefs.size }
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.info("[theory_of_mind] action=#{__method__} count=#{reply[:count]} duration_ms=#{elapsed_ms.round(3)}")
+                reply
               end
 
               def perspective_take(agent_id:, **)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
                 perspective = tracker.perspective_take(agent_id: agent_id)
-                return { error: 'unknown agent' } unless perspective
+                unless perspective
+                  log.warn("[theory_of_mind] action=#{__method__} reason=unknown_agent")
+                  return { error: 'unknown agent' }
+                end
 
                 log.debug "[tom] perspective for #{agent_id}"
-                { agent_id: agent_id, perspective: perspective }
+                reply = { agent_id: agent_id, perspective: perspective }
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.info("[theory_of_mind] action=#{__method__} found=true duration_ms=#{elapsed_ms.round(3)}")
+                reply
               end
 
               def compare_agents(agent_ids:, **)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
                 comparison = tracker.compare_agents(agent_ids: agent_ids)
-                return { error: 'no matching agents' } unless comparison
+                unless comparison
+                  log.warn("[theory_of_mind] action=#{__method__} reason=no_matching_agents")
+                  return { error: 'no matching agents' }
+                end
 
                 log.debug "[tom] comparing #{agent_ids.size} agents"
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.info("[theory_of_mind] action=#{__method__} requested=#{agent_ids.size} duration_ms=#{elapsed_ms.round(3)}")
                 comparison
               end
 
               def mental_state(agent_id:, **)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+                log.debug("[theory_of_mind] action=#{__method__} phase=start")
                 model = tracker.agent_models[agent_id]
-                return { error: 'unknown agent' } unless model
+                unless model
+                  log.warn("[theory_of_mind] action=#{__method__} reason=unknown_agent")
+                  return { error: 'unknown agent' }
+                end
 
-                {
+                reply = {
                   agent_id:    agent_id,
                   beliefs:     model.beliefs.transform_values { |b| { content: b[:content], confidence: b[:confidence].round(4) } },
                   desires:     model.desires,
@@ -89,13 +140,21 @@ module Legion
                   accuracy:    model.prediction_accuracy.round(4),
                   perspective: model.perspective
                 }
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.info("[theory_of_mind] action=#{__method__} beliefs=#{reply[:beliefs].size} duration_ms=#{elapsed_ms.round(3)}")
+                reply
               end
 
               def tom_stats(**)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
                 log.debug '[tom] stats'
-                tracker.to_h.merge(
+                reply = tracker.to_h.merge(
                   models: tracker.agent_models.transform_values(&:to_h)
                 )
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.info("[theory_of_mind] action=#{__method__} agents=#{reply[:agents_tracked]} beliefs=#{reply[:total_beliefs]} " \
+                         "duration_ms=#{elapsed_ms.round(3)}")
+                reply
               end
 
               private
@@ -139,7 +198,6 @@ module Legion
                   # Contact establishes that a channel was used. It says nothing
                   # about which action was taken or which channel was preferred.
                   build_communication_belief(agent_id, obs)
-                  infer_engagement_intention(agent_id, obs) if obs[:direct_address]
                 end
               end
 
@@ -154,11 +212,6 @@ module Legion
                   confidence: policy[:observation_confidence],
                   source:     :direct_observation
                 )
-              end
-
-              def infer_engagement_intention(agent_id, obs)
-                confidence = obs[:bond_role] == :partner ? :certain : :likely
-                tracker.infer_intention(agent_id: agent_id, action: :engage, confidence: confidence)
               end
 
               def extract_social_observations(tick_results)

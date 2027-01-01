@@ -12,8 +12,6 @@ module Legion
               @default_engine = Helpers::SymbiosisEngine.new
             end
 
-            private
-
             attr_reader :default_engine
           end
         end

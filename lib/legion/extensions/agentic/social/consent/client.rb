@@ -16,8 +16,6 @@ module Legion
               @consent_map = Legion::Extensions::Agentic::Social::Consent::Helpers::ConsentMap.new
             end
 
-            private
-
             attr_reader :consent_map
           end
         end

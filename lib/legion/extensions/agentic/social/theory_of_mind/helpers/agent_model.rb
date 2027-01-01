@@ -154,8 +154,6 @@ module Legion
                 }
               end
 
-              private
-
               def touch
                 @updated_at = Time.now.utc
               end

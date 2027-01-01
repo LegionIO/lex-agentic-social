@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +9,8 @@ module Legion
         module JointAttention
           module Helpers
             class JointFocusManager
+              include Legion::Logging::Helper
+
               include Constants
 
               attr_reader :targets, :history
@@ -18,6 +22,7 @@ module Legion
               end
 
               def create_target(name:, domain:, priority:, creator:)
+                log.debug("[joint_attention] action=#{__method__} phase=start")
                 prune_targets if @targets.size >= MAX_TARGETS
                 target = AttentionTarget.new(
                   name:             name,
@@ -32,6 +37,7 @@ module Legion
               end
 
               def join_target(target_id:, agent_id:, gaze: nil)
+                log.debug("[joint_attention] action=#{__method__} phase=start")
                 target = @targets[target_id]
                 return :target_not_found unless target
 
@@ -48,6 +54,7 @@ module Legion
               end
 
               def leave_target(target_id:, agent_id:)
+                log.debug("[joint_attention] action=#{__method__} phase=start")
                 target = @targets[target_id]
                 return :target_not_found unless target
 
@@ -60,6 +67,7 @@ module Legion
               end
 
               def direct_attention(from_agent:, to_agent:, target_id:)
+                log.debug("[joint_attention] action=#{__method__} phase=start")
                 target = @targets[target_id]
                 return :target_not_found unless target
 
@@ -74,6 +82,7 @@ module Legion
               end
 
               def establish_shared(target_id:, agent_a:, agent_b:)
+                log.debug("[joint_attention] action=#{__method__} phase=start")
                 target = @targets[target_id]
                 return :target_not_found unless target
 
@@ -83,6 +92,7 @@ module Legion
               end
 
               def update_gaze(target_id:, agent_id:, gaze:)
+                log.debug("[joint_attention] action=#{__method__} phase=start")
                 target = @targets[target_id]
                 return :target_not_found unless target
 
@@ -108,6 +118,7 @@ module Legion
               end
 
               def decay_all
+                log.debug("[joint_attention] action=#{__method__} phase=start")
                 @targets.each_value(&:decay)
                 @targets.each_value(&:prune_faded_attendees)
                 sync_agent_focus
@@ -126,8 +137,6 @@ module Legion
                   targets:      @targets.transform_values(&:to_h)
                 }
               end
-
-              private
 
               def agent_target_ids(agent_id)
                 @agent_focus.fetch(agent_id, [])

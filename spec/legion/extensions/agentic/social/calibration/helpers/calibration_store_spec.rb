@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'legion/extensions/agentic/social/calibration/client'
 
 RSpec.describe Legion::Extensions::Agentic::Social::Calibration::Helpers::CalibrationStore do
   subject(:store) { described_class.new }
@@ -236,6 +237,92 @@ RSpec.describe Legion::Extensions::Agentic::Social::Calibration::Helpers::Calibr
     end
     let(:store) { described_class.new(agent_id: 'gaia-a', identity: 'reader') }
     let(:types) { %i[format_adjustment format_adjustment] }
+
+    context 'with an admitted, durably claimed human reply' do
+      let(:claim) do
+        { receipt_id: 'a' * 64, sequence: 3, advisory_types: types, feedback: :positive,
+          applied: receipt.merge(status: 'claimed', feedback_id: 'feedback-marker') }
+      end
+
+      it 'replays a result after restart with the original weight and one history entry' do
+        result = store.apply_claimed_feedback(**claim)
+        expect(result).to include(success: true, replayed: false)
+        expect(store.history['format_adjustment'].size).to eq(1)
+        encoded = store.to_apollo_entries.first.fetch(:content)
+        %w[reader format:plain feedback-marker thread].each { |token| expect(encoded).not_to include(token) }
+        restored = described_class.new(**scope)
+        expect(restored.restore!(snapshot: Legion::JSON.load(encoded))).to be(true)
+        repeated = restored.apply_claimed_feedback(**claim, feedback: 'positive')
+        expect(repeated).to eq(result.merge(replayed: true))
+        expect(restored.weights).to eq(store.weights)
+        expect(restored.history).to eq(store.history)
+        expect(restored).not_to be_dirty
+        expect(restored.apply_claimed_feedback(**claim, feedback: :negative)).to include(success: false, reason: :receipt_conflict)
+        expect(restored.apply_claimed_feedback(**claim, receipt_id: 'b' * 64, sequence: 2)).to include(success: false, reason: :stale_claim)
+        expect(restored.weights).to eq(store.weights)
+      end
+
+      it 'does not reserve a rejected receipt for a corrected retry' do
+        expect(store.apply_claimed_feedback(**claim)).to include(success: true, replayed: false)
+        applied = receipt.merge(advisory_id: 'second', exchange_id: 'next', response_id: 'second-reply',
+                                status: 'claimed', feedback_id: 'feedback-marker')
+        rejected = claim.merge(receipt_id: 'b' * 64, sequence: 4, applied: applied)
+        expect(store.apply_claimed_feedback(**rejected)).to include(success: false, reason: :unmatched_claim)
+
+        corrected = rejected.merge(receipt_id: 'c' * 64, sequence: 5,
+                                   applied: applied.merge(feedback_id: 'feedback-corrected'))
+        expect(store.apply_claimed_feedback(**corrected)).to include(success: true, replayed: false)
+        expect(store.apply_claimed_feedback(**corrected)).to include(success: true, replayed: true)
+      end
+
+      it 'rejects a restored marker that contradicts an installed replay result' do
+        original = store.apply_claimed_feedback(**claim)
+        expect(original).to include(success: true, replayed: false)
+        rival = described_class.new(**scope)
+        expect(rival.apply_claimed_feedback(**claim, feedback: :negative)).to include(success: true, replayed: false)
+        snapshot = Legion::JSON.load(rival.to_apollo_entries.first[:content])
+
+        expect(store.restore!(snapshot: snapshot)).to be(false)
+        expect(store.apply_claimed_feedback(**claim)).to eq(original.merge(replayed: true))
+        expect(store.weights).not_to eq(rival.weights)
+      end
+
+      it 'rejects malformed markers, an invalid delivery or a contradictory scope without changing weights' do
+        [claim.merge(feedback: :neutral), claim.merge(receipt_id: 'raw'), claim.merge(sequence: 0),
+         claim.merge(applied: claim[:applied].merge(identity: 'other')), claim.merge(applied: claim[:applied].merge(delivery_status: 'failed')),
+         claim.merge(applied: claim[:applied].merge(status: 'pending'))].each do |attempt|
+          expect(store.apply_claimed_feedback(**attempt)).to include(success: false)
+        end
+        initial = store.weights
+        snapshot = Legion::JSON.load(store.to_apollo_entries.first[:content])
+        expect(store.restore!(snapshot: snapshot.merge(claims: [{ sequence: 3, score: 42 }]))).to be(false)
+        expect(store.weights).to eq(initial)
+        expect(store.history).to be_empty
+      end
+
+      it 'offers the typed operation only on the local client and credits duplicate concurrent calls once' do
+        client = Legion::Extensions::Agentic::Social::Calibration::Client.new
+        runner = Legion::Extensions::Agentic::Social::Calibration::Runners::Calibration
+        expect(runner).not_to respond_to(:apply_claimed_feedback)
+        expect(client.apply_claimed_feedback(**scope, **claim, identity: 'other')).to include(success: false)
+        results = Array.new(4) { Thread.new { client.apply_claimed_feedback(**scope, **claim) } }.map(&:value)
+        expect(results.count { |row| row[:success] && !row[:replayed] }).to eq(1)
+        expect(results.count { |row| row[:replayed] }).to eq(3)
+        expect(client.calibration_stats(**scope)[:history_counts]).to eq('format_adjustment' => 1)
+      end
+
+      it 'reports a new credit separately from replay and conflicting evidence' do
+        client = Legion::Extensions::Agentic::Social::Calibration::Client.new
+        logger = client.log
+        expect(logger).to receive(:info).with(include('accepted=true replayed=false duration_ms=')).once.and_call_original
+        expect(logger).to receive(:info).with(include('accepted=true replayed=true duration_ms=')).once.and_call_original
+        expect(logger).to receive(:warn).with(include('reason=receipt_conflict')).and_call_original
+        expect(logger).not_to receive(:info).with(include(claim[:receipt_id])).and_call_original
+        2.times { client.apply_claimed_feedback(**scope, **claim) }
+        conflict = client.apply_claimed_feedback(**scope, **claim, feedback: :negative)
+        expect(conflict).to include(success: false, reason: :receipt_conflict)
+      end
+    end
 
     it 'requires a delivered application on the intended scope' do
       [nil, {}, receipt.merge(adjustment_ids: []), receipt.merge(delivery_status: :cancelled),

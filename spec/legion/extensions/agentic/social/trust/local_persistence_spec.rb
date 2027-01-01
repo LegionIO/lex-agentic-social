@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
-require 'sequel'
+require 'tmpdir'
 require 'legion/data/local'
 
 RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap do
@@ -301,29 +301,34 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap do
   end
 
   describe 'round-trip via to_apollo_entries / from_apollo' do
-    let(:db) { Sequel.sqlite(keep_reference: false) }
-    let(:snapshots) { Legion::Data::Model::Local::Social::Snapshot.on(database: db) }
+    let(:snapshots) { Legion::Data::Model::Local::Social::Snapshot }
     let(:mock_store) { double('ApolloLocal') }
 
-    before do
-      # The adapter owns JSON and tags. Persist those fields in SQLite so a new
-      # map cannot see the writer's Ruby objects or the user's Apollo database.
-      db.create_table(:entries) do
-        String :content, text: true, null: false
-        String :tags, text: true, null: false, unique: true
-      end
-      allow(Legion::Data::Local).to receive(:connection).and_return(db)
-      require 'fixtures/local/social/snapshot'
-      allow(mock_store).to receive(:query).with(text: 'trust trust_entry', tags: %w[trust trust_entry]) do
-        { success: true, results: snapshots.all }
+    around do |example|
+      registered = Legion::Data::Local.registered_migrations.dup
+      Dir.mktmpdir('social-trust-') do |directory|
+        Legion::Settings.with_overlay(data: { log: false, local: { query_log: false } }) do
+          Legion::Data::Local.setup(database: File.join(directory, 'snapshots.sqlite3'))
+          Legion::Data::Local.register_migrations(name: :social_snapshot, path: File.expand_path('../../../../../fixtures/local/social/migrations', __dir__))
+          require 'fixtures/local/social/snapshot'
+          example.run
+        ensure
+          Legion::Data::Local.shutdown
+          Legion::Data::Local.reset!
+          registered.each { |name, path| Legion::Data::Local.register_migrations(name: name, path: path) }
+        end
       end
     end
 
-    after { db.disconnect }
+    before do
+      allow(mock_store).to receive(:query).with(text: 'trust trust_entry', tags: %w[trust trust_entry]) do
+        { success: true, results: snapshots.snapshot_rows }
+      end
+    end
 
     def persist_entries(**)
       map.to_apollo_entries.each do |entry|
-        snapshots.insert(content: entry.fetch(:content), tags: Legion::JSON.dump(entry.fetch(:tags)))
+        snapshots.write_snapshot(content: entry.fetch(:content), tags: Legion::JSON.dump(entry.fetch(:tags)))
       end
     end
 
@@ -333,7 +338,7 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap do
       map.record_interaction(agent_id: 'private-peer', positive: true, partner_identity: 'human')
       persist_entries
 
-      expect(snapshots.count).to eq(1)
+      expect(snapshots.snapshot_count).to eq(1)
       restored = described_class.new
       expect(restored.from_apollo(store: mock_store)).to be true
       expect(restored.entry(agent_id: 'peer')[:interaction_count]).to eq(25)
@@ -370,9 +375,9 @@ RSpec.describe Legion::Extensions::Agentic::Social::Trust::Helpers::TrustMap do
     it 'does not reinterpret a stale owner-tagged trust snapshot as generic trust' do
       map.record_interaction(agent_id: 'peer', positive: true)
       entry = map.to_apollo_entries.first
-      snapshots.insert(content: entry[:content], tags: Legion::JSON.dump(entry[:tags] + ['partner:one']))
+      snapshots.write_snapshot(content: entry[:content], tags: Legion::JSON.dump(entry[:tags] + ['partner:one']))
       owned = Legion::JSON.load(entry[:content]).merge(partner_identity: 'two')
-      snapshots.insert(content: Legion::JSON.dump(owned), tags: Legion::JSON.dump(entry[:tags]))
+      snapshots.write_snapshot(content: Legion::JSON.dump(owned), tags: Legion::JSON.dump(entry[:tags]))
 
       restored = described_class.new
       expect(restored.from_apollo(store: mock_store)).to be false

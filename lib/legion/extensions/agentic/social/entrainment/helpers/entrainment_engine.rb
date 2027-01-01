@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +9,8 @@ module Legion
         module Entrainment
           module Helpers
             class EntrainmentEngine
+              include Legion::Logging::Helper
+
               include Constants
 
               attr_reader :history
@@ -17,6 +21,7 @@ module Legion
               end
 
               def create_pairing(agent_a:, agent_b:, domain:)
+                log.debug("[entrainment] action=#{__method__} phase=start")
                 evict_oldest if @pairings.size >= MAX_PAIRINGS
 
                 existing = find_pairing(agent_a: agent_a, agent_b: agent_b, domain: domain)
@@ -29,6 +34,7 @@ module Legion
               end
 
               def record_interaction(pairing_id:, aligned:)
+                log.debug("[entrainment] action=#{__method__} phase=start")
                 pairing = @pairings[pairing_id]
                 return { success: false, reason: :not_found } unless pairing
 
@@ -71,10 +77,12 @@ module Legion
               end
 
               def drift_all
+                log.debug("[entrainment] action=#{__method__} phase=start")
                 @pairings.each_value(&:drift!)
               end
 
               def prune_independent
+                log.debug("[entrainment] action=#{__method__} phase=start")
                 ids = @pairings.select { |_id, p| p.synchrony <= 0.02 }.keys
                 ids.each { |id| @pairings.delete(id) }
                 ids.size
@@ -88,8 +96,6 @@ module Legion
                   history_count:   @history.size
                 }
               end
-
-              private
 
               def find_pairing(agent_a:, agent_b:, domain:)
                 @pairings.values.find do |p|

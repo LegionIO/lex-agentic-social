@@ -84,7 +84,11 @@ module Legion
                 receipt.delete(:applied)
               end
 
-              private
+              # A rejected claim must not reserve a receipt slot for a
+              # corrected retry. The owner still serializes access.
+              def drop(advisory_id:, **)
+                @index.delete(advisory_id.to_s)
+              end
 
               def matches?(id:, entry:, observation:, now:)
                 return false unless entry && !entry[:consumed] && entry[:expires_at] > now

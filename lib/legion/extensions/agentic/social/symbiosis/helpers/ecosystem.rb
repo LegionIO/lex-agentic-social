@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,11 +9,14 @@ module Legion
         module Symbiosis
           module Helpers
             class Ecosystem
+              include Legion::Logging::Helper
+
               def initialize
                 @bonds = {}
               end
 
               def register_bond(bond)
+                log.debug("[symbiosis] action=#{__method__} phase=start")
                 raise ArgumentError, 'bond must be a SymbioticBond' unless bond.is_a?(SymbioticBond)
                 raise ArgumentError, "MAX_BONDS (#{Constants::MAX_BONDS}) exceeded" if @bonds.size >= Constants::MAX_BONDS
 
@@ -20,6 +25,7 @@ module Legion
               end
 
               def activate_bond(bond_id, amount: 0.05)
+                log.debug("[symbiosis] action=#{__method__} phase=start")
                 bond = @bonds[bond_id]
                 return { found: false, bond_id: bond_id } unless bond
 
@@ -64,6 +70,7 @@ module Legion
               end
 
               def decay_all!
+                log.debug("[symbiosis] action=#{__method__} phase=start")
                 decayed = 0
                 @bonds.each_value do |bond|
                   bond.decay!

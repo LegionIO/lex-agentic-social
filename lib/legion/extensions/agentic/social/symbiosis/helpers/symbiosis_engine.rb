@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,11 +9,14 @@ module Legion
         module Symbiosis
           module Helpers
             class SymbiosisEngine
+              include Legion::Logging::Helper
+
               def initialize
                 @ecosystem = Ecosystem.new
               end
 
               def create_bond(subsystem_a:, subsystem_b:, relationship_type:, strength: nil, benefit_ratio: nil)
+                log.debug("[symbiosis] action=#{__method__} phase=start")
                 existing = @ecosystem.find_bond(subsystem_a, subsystem_b)
                 return { created: false, reason: :already_exists, bond: existing.to_h } if existing
 
@@ -25,10 +30,16 @@ module Legion
                 @ecosystem.register_bond(bond)
                 { created: true, bond: bond.to_h }
               rescue ArgumentError => e
+                failure = ArgumentError.new('Invalid symbiotic bond arguments')
+                failure.set_backtrace(Array(e.backtrace_locations).first(8).map do |frame|
+                  "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'"
+                end)
+                handle_exception(failure, level: :warn, operation: :create_bond, source_class: e.class.name)
                 { created: false, reason: :invalid_arguments, error: e.message }
               end
 
               def activate_interaction(subsystem_a:, subsystem_b:, amount: 0.05)
+                log.debug("[symbiosis] action=#{__method__} phase=start")
                 bond = @ecosystem.find_bond(subsystem_a, subsystem_b)
                 return { found: false, subsystem_a: subsystem_a, subsystem_b: subsystem_b } unless bond
 
@@ -90,6 +101,7 @@ module Legion
               end
 
               def decay_all
+                log.debug("[symbiosis] action=#{__method__} phase=start")
                 decayed = @ecosystem.decay_all!
                 { decayed: decayed, health_after: measure_ecosystem_health }
               end

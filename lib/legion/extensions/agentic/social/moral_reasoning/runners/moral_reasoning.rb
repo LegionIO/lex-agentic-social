@@ -19,6 +19,8 @@ module Legion
               extend self
 
               def evaluate_moral_action(action:, affected_foundations:, domain: :general, description: nil, **)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+                log.debug("[moral_reasoning] action=#{__method__} description=#{!description.nil?}")
                 log.debug "[moral_reasoning] evaluate_action: domain=#{domain}"
                 analysis = Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::LlmEnhancer.evaluate_action(
                   action:      action,
@@ -26,17 +28,32 @@ module Legion
                   foundations: engine.foundation_profile.transform_values { |foundation| foundation[:weight] }
                 )
                 result = engine.evaluate_action(action: action, affected_foundations: affected_foundations, domain: domain)
-                return result.merge(success: true, source: :mechanical) unless analysis
+                unless analysis
+                  elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                  log.info("[moral_reasoning] action=#{__method__} source=mechanical duration_ms=#{elapsed_ms.round(3)}")
+                  return result.merge(success: true, source: :mechanical)
+                end
 
-                result.merge(success: true, source: :llm, reasoning: analysis[:reasoning], foundation_impacts: analysis[:foundation_impacts])
+                reply = result.merge(success: true, source: :llm, reasoning: analysis[:reasoning], foundation_impacts: analysis[:foundation_impacts])
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.info("[moral_reasoning] action=#{__method__} source=llm duration_ms=#{elapsed_ms.round(3)}")
+                reply
               end
 
               def pose_moral_dilemma(description:, options:, domain: :general, severity: nil, **)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+                log.debug("[moral_reasoning] action=#{__method__} custom_severity=#{!severity.nil?}")
                 log.info "[moral_reasoning] pose_dilemma: domain=#{domain}"
-                engine.pose_dilemma(description: description, options: options, domain: domain, severity: severity)
+                reply = engine.pose_dilemma(description: description, options: options, domain: domain, severity: severity)
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.warn("[moral_reasoning] action=#{__method__} reason=#{reply[:reason]}") unless reply[:success]
+                log.info("[moral_reasoning] action=#{__method__} success=#{reply[:success]} duration_ms=#{elapsed_ms.round(3)}")
+                reply
               end
 
               def resolve_moral_dilemma(dilemma_id:, option_id:, reasoning:, framework:, **)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+                log.debug("[moral_reasoning] action=#{__method__} check=option")
                 log.info "[moral_reasoning] resolve_dilemma: id=#{dilemma_id} framework=#{framework}"
 
                 dilemma = engine.dilemmas[dilemma_id]
@@ -49,46 +66,88 @@ module Legion
                 end
                 reasoning = analysis[:reasoning] if analysis && analysis[:chosen_option].to_s == option_id.to_s
                 result = engine.resolve_dilemma(dilemma_id: dilemma_id, option_id: option_id, framework: framework, reasoning: reasoning)
-                return result unless result[:success] && analysis
+                unless result[:success] && analysis
+                  elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                  if result[:success]
+                    log.info("[moral_reasoning] action=#{__method__} source=mechanical duration_ms=#{elapsed_ms.round(3)}")
+                  else
+                    log.warn("[moral_reasoning] action=#{__method__} reason=#{result[:reason]} duration_ms=#{elapsed_ms.round(3)}")
+                  end
+                  return result
+                end
 
-                result.merge(source: :llm, llm_chosen: analysis[:chosen_option], llm_confidence: analysis[:confidence])
+                reply = result.merge(source: :llm, llm_chosen: analysis[:chosen_option], llm_confidence: analysis[:confidence])
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.info("[moral_reasoning] action=#{__method__} source=llm duration_ms=#{elapsed_ms.round(3)}")
+                reply
               end
 
               def apply_ethical_framework(dilemma_id:, framework:, **)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
                 log.debug "[moral_reasoning] apply_framework: id=#{dilemma_id} framework=#{framework}"
-                engine.apply_framework(dilemma_id: dilemma_id, framework: framework)
+                reply = engine.apply_framework(dilemma_id: dilemma_id, framework: framework)
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.warn("[moral_reasoning] action=#{__method__} reason=#{reply[:reason]}") unless reply[:success]
+                log.info("[moral_reasoning] action=#{__method__} success=#{reply[:success]} duration_ms=#{elapsed_ms.round(3)}")
+                reply
               end
 
               def add_moral_principle(name:, description:, foundation:, weight: nil, **)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+                log.debug("[moral_reasoning] action=#{__method__} custom_weight=#{!weight.nil?}")
                 log.info "[moral_reasoning] add_principle: name=#{name} foundation=#{foundation}"
-                engine.add_principle(name: name, description: description, foundation: foundation, weight: weight)
+                reply = engine.add_principle(name: name, description: description, foundation: foundation, weight: weight)
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.warn("[moral_reasoning] action=#{__method__} reason=#{reply[:reason]}") unless reply[:success]
+                log.info("[moral_reasoning] action=#{__method__} success=#{reply[:success]} duration_ms=#{elapsed_ms.round(3)}")
+                reply
               end
 
               def check_moral_development(**)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
                 log.debug '[moral_reasoning] check_moral_development'
                 result = engine.moral_development
-                { success: true }.merge(result)
+                reply = { success: true }.merge(result)
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.info("[moral_reasoning] action=#{__method__} advanced=#{reply[:advanced]} duration_ms=#{elapsed_ms.round(3)}")
+                reply
               end
 
               def moral_foundation_profile(**)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
                 log.debug '[moral_reasoning] foundation_profile'
-                { success: true, foundations: engine.foundation_profile }
+                reply = { success: true, foundations: engine.foundation_profile }
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.info("[moral_reasoning] action=#{__method__} foundations=#{reply[:foundations].size} duration_ms=#{elapsed_ms.round(3)}")
+                reply
               end
 
               def moral_stage_info(**)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
                 log.debug '[moral_reasoning] stage_info'
-                { success: true }.merge(engine.stage_info)
+                reply = { success: true }.merge(engine.stage_info)
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.info("[moral_reasoning] action=#{__method__} result=complete duration_ms=#{elapsed_ms.round(3)}")
+                reply
               end
 
               def update_moral_reasoning(**)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
                 log.debug '[moral_reasoning] decay_all'
                 engine.decay_all
-                { success: true, foundations: engine.foundation_profile }
+                reply = { success: true, foundations: engine.foundation_profile }
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.info("[moral_reasoning] action=#{__method__} foundations=#{reply[:foundations].size} duration_ms=#{elapsed_ms.round(3)}")
+                reply
               end
 
               def moral_reasoning_stats(**)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
                 log.debug '[moral_reasoning] stats'
-                { success: true }.merge(engine.to_h)
+                reply = { success: true }.merge(engine.to_h)
+                elapsed_ms = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond) - started
+                log.info("[moral_reasoning] action=#{__method__} dilemmas=#{reply[:total_dilemmas]} duration_ms=#{elapsed_ms.round(3)}")
+                reply
               end
 
               private

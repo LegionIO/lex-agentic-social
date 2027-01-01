@@ -1,70 +1,97 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# One-time migration: reads trust entries from the legacy Data::Local SQLite
-# trust_entries table and ingests them into Apollo Local, then truncates the table.
-#
-# Usage:
-#   bundle exec ruby scripts/migrate_trust_to_apollo.rb
-#
-# Prerequisites:
-#   - Legion runtime booted (Data::Local connected, Apollo::Local available)
-#   - Run BEFORE removing the trust_entries migration from Data::Local
+# One-time operator command. Data owns legacy rows; only acknowledged,
+# unchanged rows are removed after the knowledge store accepts the batch.
+# Usage: bundle exec ruby scripts/migrate_trust_to_apollo.rb
 
-require 'legion'
+require 'time'
+require 'timeout'
+require 'legion/json'
+require 'legion/data/local'
+require 'legion/data/helper'
 
-unless defined?(Legion::Data::Local) && Legion::Data::Local.connected?
-  warn '[migrate_trust] Legion::Data::Local is not available or not connected. Aborting.'
-  exit 1
+module Legion
+  module Extensions
+    module Agentic
+      module Social
+        module Trust
+          module Migration
+            class << self
+              include Legion::Data::Helper
+
+              def run(store: nil, **)
+                unless local_data_connected?
+                  log.warn('[migrate_trust] action=run reason=local_data_disconnected')
+                  return { success: false, migrated: 0, removed: 0, reason: :local_data_disconnected }
+                end
+
+                store ||= Legion::Apollo::Local if defined?(Legion::Apollo::Local)
+                unless store
+                  log.warn('[migrate_trust] action=run reason=knowledge_store_unavailable')
+                  return { success: false, migrated: 0, removed: 0, reason: :knowledge_store_unavailable }
+                end
+
+                require 'legion/extensions/agentic/social/trust/models/trust_entry'
+                rows = Legion::Data::Model::Local::Social::TrustEntry.legacy_rows
+                log.info("[migrate_trust] action=run rows=#{rows.size}")
+                migrated = rows.count { |row| transfer(row: row, store: store) }
+                unless migrated == rows.size
+                  log.error("[migrate_trust] action=run reason=unacknowledged_rows migrated=#{migrated} total=#{rows.size}")
+                  return { success: false, migrated: migrated, removed: 0, reason: :unacknowledged_rows }
+                end
+
+                removed = Legion::Data::Model::Local::Social::TrustEntry.delete_legacy_rows(rows: rows)
+                success = removed == rows.size
+                log.warn('[migrate_trust] action=run reason=source_changed') unless success
+                log.info("[migrate_trust] action=run complete=#{success} migrated=#{migrated} removed=#{removed}")
+                { success: success, migrated: migrated, removed: removed, reason: success ? nil : :source_changed }
+              rescue ::Sequel::Error, ::IOError, ::SystemCallError, ::Timeout::Error => e
+                failure = ::IOError.new('Legacy trust migration storage failed')
+                failure.set_backtrace(Array(e.backtrace_locations).first(8).map do |frame|
+                  "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'"
+                end)
+                handle_exception(failure, level: :error, handled: false, operation: :migrate_trust, source_class: e.class.name)
+                raise failure, cause: nil
+              end
+
+              def transfer(row:, store:, **)
+                log.debug('[migrate_trust] action=transfer phase=start')
+                result = store.upsert(content: content(row: row),
+                                      tags: ['trust', 'trust_entry', row[:agent_id].to_s, row[:domain].to_s],
+                                      source_channel: 'migration', confidence: 0.9)
+                return true if result.is_a?(Hash) && result[:success] == true
+
+                log.error('[migrate_trust] action=transfer reason=unacknowledged_write')
+                false
+              rescue ::Sequel::Error, ::IOError, ::SystemCallError, ::Timeout::Error => e
+                failure = ::IOError.new('Legacy trust entry migration failed')
+                failure.set_backtrace(Array(e.backtrace_locations).first(8).map do |frame|
+                  "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'"
+                end)
+                handle_exception(failure, level: :error, operation: :migrate_trust_entry, source_class: e.class.name)
+                false
+              end
+
+              def content(row:, **)
+                Legion::JSON.dump({
+                                    agent_id: row[:agent_id], domain: row[:domain],
+                                    dimensions: { reliability: row[:reliability].to_f, competence: row[:competence].to_f,
+                                                  integrity: row[:integrity].to_f, benevolence: row[:benevolence].to_f },
+                                    composite: row[:composite].to_f, interaction_count: row[:interaction_count].to_i,
+                                    positive_count: row[:positive_count].to_i, negative_count: row[:negative_count].to_i,
+                                    last_interaction: row[:last_interaction]&.iso8601, created_at: row[:created_at]&.iso8601
+                                  })
+              end
+            end
+          end
+        end
+      end
+    end
+  end
 end
 
-unless defined?(Legion::Apollo::Local)
-  warn '[migrate_trust] Legion::Apollo::Local is not available. Aborting.'
-  exit 1
-end
-
-dataset = Legion::Data::Local.connection[:trust_entries]
-rows = dataset.all
-
-if rows.empty?
-  puts '[migrate_trust] No rows in trust_entries table. Nothing to migrate.'
-  exit 0
-end
-
-puts "[migrate_trust] Found #{rows.size} trust entries to migrate."
-
-migrated = 0
-rows.each do |row|
-  content = Legion::JSON.dump({
-                                agent_id:          row[:agent_id],
-                                domain:            row[:domain],
-                                dimensions:        {
-                                  reliability: row[:reliability].to_f,
-                                  competence:  row[:competence].to_f,
-                                  integrity:   row[:integrity].to_f,
-                                  benevolence: row[:benevolence].to_f
-                                },
-                                composite:         row[:composite].to_f,
-                                interaction_count: row[:interaction_count].to_i,
-                                positive_count:    row[:positive_count].to_i,
-                                negative_count:    row[:negative_count].to_i,
-                                last_interaction:  row[:last_interaction]&.iso8601,
-                                created_at:        row[:created_at]&.iso8601
-                              })
-  tags = ['trust', 'trust_entry', row[:agent_id].to_s, row[:domain].to_s]
-
-  Legion::Apollo::Local.upsert(content: content, tags: tags, source_channel: 'migration', confidence: 0.9)
-  migrated += 1
-  puts "[migrate_trust] Migrated #{row[:agent_id]}:#{row[:domain]}"
-rescue StandardError => e
-  warn "[migrate_trust] Failed to migrate #{row[:agent_id]}:#{row[:domain]}: #{e.message}"
-end
-
-puts "[migrate_trust] Migrated #{migrated}/#{rows.size} entries."
-
-if migrated == rows.size
-  dataset.truncate
-  puts '[migrate_trust] Truncated trust_entries table.'
-else
-  warn '[migrate_trust] Not all entries migrated. Skipping truncate. Re-run after fixing errors.'
+if $PROGRAM_NAME == __FILE__
+  require 'legion'
+  exit(Legion::Extensions::Agentic::Social::Trust::Migration.run[:success] ? 0 : 1)
 end

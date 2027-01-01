@@ -15,6 +15,8 @@ module Legion
     module Agentic
       module Social
         module Symbiosis
+          def self.remote_invocable? = false
+          def self.mcp_tools? = false
         end
       end
     end

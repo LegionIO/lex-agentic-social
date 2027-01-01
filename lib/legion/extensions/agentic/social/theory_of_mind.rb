@@ -12,6 +12,8 @@ module Legion
     module Agentic
       module Social
         module TheoryOfMind
+          def self.remote_invocable? = false
+          def self.mcp_tools? = false
         end
       end
     end

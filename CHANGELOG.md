@@ -1,5 +1,80 @@
 # Changelog
 
+## [0.2.13] - 2026-12-31
+
+### Fixed
+- Call the public `Legion::LLM.chat` entry point directly for Conflict and Moral Reasoning. Preserve caller metadata and explicitly disable debate without depending on the incompatible LLM helper wrapper.
+- Leave the canonical registered-tool path available. Social still accepts only a final, tool-free assistant response before applying its existing local parsing and refusal rules.
+
+### Dependencies
+- Require the published `legion-llm` 0.16.41 direct canonical chat contract instead of the unpublished 0.16.62 helper keyword API. Development and pull-request checks now resolve that core dependency from RubyGems.
+
+## [0.2.12] - 2026-12-31
+
+### Changed
+- Keep local consent and legacy trust persistence on genuine named Data models with no connection passing or transactions; require legion-data 1.11.24.
+- Preserve legacy trust rows until writes are acknowledged, remove only unchanged observed rows, and surface partial migration failures.
+- Add native business-operation diagnostics and explicit local-only component policies while retaining existing runner operations and local actors.
+- Remove explicit non-runner method privacy while preserving positional and keyword call contracts.
+
+## [0.2.11] - 2026-12-31
+
+### Fixed
+- Evict only excess conflict records, retaining the existing cap and expiry window while removing the oldest resolved records before active records.
+- Preserve conflict registration results at the cap and through repeated overflow.
+
+## [0.2.10] - 2026-12-31
+
+### Fixed
+- Keep attachment subject tags stable across native JSON formatting changes and read verified compact or pretty tags for the same subject without rewriting historical snapshots.
+- Require legion-json 1.3.0, the first published release providing the native deterministic encoding APIs.
+
+## [0.2.9] - 2026-12-31
+
+### Fixed
+- Report a replacement entrainment pairing as newly created when capacity eviction returns a new pairing ID.
+
+## [0.2.8] - 2026-12-31
+
+### Fixed
+- Fully qualify sibling helper references in social runners and the shared spec setup so constant lookup remains explicit across nested components.
+- Update the README to the current release version.
+- Compile SQLite against the active ABI on Ruby 4.1 previews so the complete persistence suite runs without incompatible precompiled extensions.
+
+## [0.2.7] - 2026-12-27
+
+### Changed
+- Test the same updated LLM and MCP companion revisions in CI and dependency audit. The LLM companion uses bounded PDF extraction without the pdf-reader dependency.
+
+## [0.2.6] - 2026-12-26
+
+### Fixed
+- Keep caller context out of consent actor switch and tick hooks.
+- Release rejected calibration receipts and refuse contradictory replay restores.
+- Distinguish invalid attachment event IDs, validate scoped attachment policy reads and report actual pairing/group outcomes.
+- Preserve engine-specific perspective rejection reasons in logs.
+
+## [0.2.5] - 2026-12-24
+
+### Added
+- Let callers distinguish a direct usefulness judgment from a general acknowledgment during feedback classification. The optional block receives only the scope. The existing return values and input checks stay the same.
+
+## [0.2.4] - 2026-12-22
+
+### Added
+- Configure Joint Attention, Mentalizing and Mirror System decay independently with positive whole seconds. Preserve existing intervals and keep Mirror resonance separate.
+- Emit one native `log.unknown` marker immediately before each Conflict or Moral Reasoning chat call. Include the operation, prompt and system byte counts, and the relevant item count. Skipped calls emit no marker.
+- Report social decisions, timer intervals, runner outcomes and elapsed milliseconds through Legion logging. Distinguish new feedback from replay, invalid evidence and incomplete inference.
+- Accept a verified counterpart and an installation as distinct inputs. Rebuild each attachment from its relationship and project snapshot without updating shared runner state.
+- Compare the latest confirmed contact against that scope's observed intervals. Missing, stale and insufficient evidence cannot establish an unusual gap.
+- Ask whether to consult an already authorized reference for a supported open need, subject to the existing clarification controls. The answer cannot grant access.
+
+### Fixed
+- Disable scheduled consent tier evaluation by default. A timer requires `consent.evaluation_enabled` set to `true` at startup and at each tick. Explicit evaluation and approval rules stay unchanged.
+- Ignore incomplete, filtered, failed and tool-bearing answers in conflict and moral reasoning. Keep the caller's decision, local stale notice and mechanical evaluation when inference cannot supply a completed assistant answer.
+- Preserve the score for a claimed delivery when a human reply is retried after interruption. A bounded replay marker, weights and history travel in the same private snapshot. A conflicting or stale claim cannot change weights.
+- Separate human choices, verified task checks and contact counts. A conversation alone cannot raise reliability or create a reciprocal exchange or a presumed intention. Retire the role-based `partner_signal` and `peer_signal` settings.
+
 ## [0.2.3] - 2026-12-22
 
 ### Fixed

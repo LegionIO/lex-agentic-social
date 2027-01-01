@@ -17,8 +17,6 @@ module Legion
               @mental_model = Helpers::MentalModel.new
             end
 
-            private
-
             attr_reader :mental_model
           end
         end
