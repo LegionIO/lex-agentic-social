@@ -20,10 +20,9 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
 
   before { allow(Legion::LLM).to receive(:started?).and_return(true) }
 
-  it 'uses the native connectivity and chat helper for direct calls' do
-    expect(described_class.method(:llm_connected?).owner).to eq(Legion::LLM::Helper)
-    expect(described_class.method(:llm_chat).owner).to eq(Legion::LLM::Helper)
-    expect(described_class.llm_connected?).to be(true)
+  it 'uses direct canonical chat without the LLM helper wrapper' do
+    expect(described_class.singleton_class.ancestors).to include(Legion::Logging::Helper)
+    expect(described_class.singleton_class.ancestors).not_to include(Legion::LLM::Helper)
   end
 
   it 'skips both prompts when the inference service has not started' do
@@ -170,12 +169,16 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
         allow(Legion::LLM).to receive(:chat).and_return(native_response)
       end
 
-      it 'sends the user prompt and system instructions once without enabling tools or selecting a provider' do
-        expect(described_class).to receive(:llm_chat).once.and_call_original
-        expect(Legion::LLM).to receive(:chat).once.with(
-          hash_including(message: a_string_including('Helping someone in need'), system: described_class::SYSTEM_PROMPT,
-                         debate: false, tools: [], tool_choice: { mode: :none }, model: nil, provider: nil)
-        ).and_return(native_response)
+      it 'sends the user prompt and system instructions once with registered tools available' do
+        expect(Legion::LLM).to receive(:chat).once do |**arguments|
+          expect(arguments).to include(
+            message: a_string_including('Helping someone in need'), system: described_class::SYSTEM_PROMPT,
+            caller: { extension: 'lex-agentic-social', mode: :moral_reasoning }, debate: false
+          )
+          expect(arguments).not_to have_key(:tools)
+          expect(arguments).not_to have_key(:tool_choice)
+          native_response
+        end
         enhancer.evaluate_action(
           action:      :help_stranger,
           description: 'Helping someone in need',
@@ -297,12 +300,16 @@ RSpec.describe Legion::Extensions::Agentic::Social::MoralReasoning::Helpers::Llm
         allow(Legion::LLM).to receive(:chat).and_return(native_response)
       end
 
-      it 'sends the user prompt and system instructions once without enabling tools or selecting a provider' do
-        expect(described_class).to receive(:llm_chat).once.and_call_original
-        expect(Legion::LLM).to receive(:chat).once.with(
-          hash_including(message: a_string_including('Should the agent reveal sensitive information?'), system: described_class::SYSTEM_PROMPT,
-                         debate: false, tools: [], tool_choice: { mode: :none }, model: nil, provider: nil)
-        ).and_return(native_response)
+      it 'sends the user prompt and system instructions once with registered tools available' do
+        expect(Legion::LLM).to receive(:chat).once do |**arguments|
+          expect(arguments).to include(
+            message: a_string_including('Should the agent reveal sensitive information?'), system: described_class::SYSTEM_PROMPT,
+            caller: { extension: 'lex-agentic-social', mode: :moral_reasoning }, debate: false
+          )
+          expect(arguments).not_to have_key(:tools)
+          expect(arguments).not_to have_key(:tool_choice)
+          native_response
+        end
         enhancer.resolve_dilemma(
           dilemma_description: 'Should the agent reveal sensitive information?',
           options:             options,

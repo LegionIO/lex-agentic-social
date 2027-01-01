@@ -17,25 +17,25 @@ module Legion
                 Do not take sides. Identify the underlying needs behind each position.
               PROMPT
 
-              extend Legion::LLM::Helper
+              extend Legion::Logging::Helper
 
               module_function
 
               def suggest_resolution(description:, severity:, exchanges:, **)
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
-                unless llm_connected?
+                unless Legion::LLM.started?
                   log.debug("[conflict] inference skipped action=#{__method__} reason=unavailable")
                   return
                 end
-                log.debug("[conflict] inference action=#{__method__} tools=false")
+                log.debug("[conflict] inference action=#{__method__} tools=default")
 
                 prompt = build_suggest_resolution_prompt(description: description, severity: severity, exchanges: exchanges)
                 log.unknown("action=gaia_llm_call source=lex-agentic-social operation=#{__method__} api=chat " \
                             "input_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize} exchange_count=#{exchanges.size}")
-                response = llm_chat(
+                response = Legion::LLM.chat(
                   message: prompt, system: SYSTEM_PROMPT,
                   caller: { extension: 'lex-agentic-social', mode: :conflict },
-                  debate: false, tools: [], tool_choice: { mode: :none }
+                  debate: false
                 )
                 unless completed?(response: response)
                   log.warn("[conflict] inference action=#{__method__} reason=incomplete_response")
@@ -57,11 +57,11 @@ module Legion
 
               def analyze_stale_conflict(description:, severity:, age_hours:, exchange_count:, **)
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
-                unless llm_connected?
+                unless Legion::LLM.started?
                   log.debug("[conflict] inference skipped action=#{__method__} reason=unavailable")
                   return
                 end
-                log.debug("[conflict] inference action=#{__method__} tools=false")
+                log.debug("[conflict] inference action=#{__method__} tools=default")
 
                 prompt = build_analyze_stale_conflict_prompt(
                   description:    description,
@@ -71,10 +71,10 @@ module Legion
                 )
                 log.unknown("action=gaia_llm_call source=lex-agentic-social operation=#{__method__} api=chat " \
                             "input_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize} exchange_count=#{exchange_count}")
-                response = llm_chat(
+                response = Legion::LLM.chat(
                   message: prompt, system: SYSTEM_PROMPT,
                   caller: { extension: 'lex-agentic-social', mode: :conflict },
-                  debate: false, tools: [], tool_choice: { mode: :none }
+                  debate: false
                 )
                 unless completed?(response: response)
                   log.warn("[conflict] inference action=#{__method__} reason=incomplete_response")

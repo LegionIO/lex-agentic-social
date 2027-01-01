@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.13] - 2026-12-31
+
+### Fixed
+- Call the public `Legion::LLM.chat` entry point directly for Conflict and Moral Reasoning. Preserve caller metadata and explicitly disable debate without depending on the incompatible LLM helper wrapper.
+- Leave the canonical registered-tool path available. Social still accepts only a final, tool-free assistant response before applying its existing local parsing and refusal rules.
+
+### Dependencies
+- Require the published `legion-llm` 0.16.41 direct canonical chat contract instead of the unpublished 0.16.62 helper keyword API. Development and pull-request checks now resolve that core dependency from RubyGems.
+
 ## [0.2.12] - 2026-12-31
 
 ### Changed

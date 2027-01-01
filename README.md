@@ -1,6 +1,6 @@
 # lex-agentic-social
 
-Version 0.2.12 brings social cognition, governance and multi-agent interaction together under `Legion::Extensions::Agentic::Social`.
+Version 0.2.13 brings social cognition, governance and multi-agent interaction together under `Legion::Extensions::Agentic::Social`.
 
 ## Sub-Modules
 
@@ -134,7 +134,7 @@ The standalone clients remain usable while inference is stopped. Conflict record
 
 Conflict storage retains its 1,000-entry cap by removing the oldest resolved records before the oldest active records. Resolved records older than 30 days expire first; a record exactly at that retention boundary remains eligible for ordinary capacity retention.
 
-When inference is running, each eligible operation sends one `llm_chat` request with separate system instructions, a user prompt and the Social caller mode. Tools and debate are disabled. The helper accepts assistant text only when the response has no tools and ends with `end_turn` or `stop_sequence`. A truncated, filtered or failed answer leaves the local evaluation and caller's reasoning intact. Supplying resolution notes skips the conflict call. An unknown, resolved or invalid dilemma also skips inference.
+When inference is running, each eligible operation sends one public `Legion::LLM.chat` request with separate system instructions, a user prompt and the Social caller mode. Debate is disabled while the canonical registered-tool path remains available. Social accepts only a final assistant response with no tools that ends with `end_turn` or `stop_sequence`. A truncated, filtered or failed answer leaves the local evaluation and caller's reasoning intact. Supplying resolution notes skips the conflict call. An unknown, resolved or invalid dilemma also skips inference.
 
 A connection or provider failure is reported through `handle_exception` and leaves the ordinary local behavior available. Programming errors propagate. An advisory choice cannot change the caller's selected option. If the model favors a different option, the caller's reasoning stays with their choice.
 
@@ -186,7 +186,7 @@ Pass the same verified `partner_identity:` to the trust map's `to_apollo_entries
 
 ## Installation
 
-Social requires Ruby 3.4 or later, `legion-json` 1.3.0 or later, `legion-data` 1.11.12 or later and `legion-llm` 0.16.62 or later. Consent registers its local migration at load time and works in memory when local data is disconnected. When connected, it stores domain state in `Legion::Data::Model::Local::Social::ConsentDomain`.
+Social requires Ruby 3.4 or later, `legion-json` 1.3.0 or later, `legion-data` 1.11.24 or later and published `legion-llm` 0.16.41 or later. Consent registers its local migration at load time and works in memory when local data is disconnected. When connected, it stores domain state in `Legion::Data::Model::Local::Social::ConsentDomain`.
 
 ```ruby
 gem 'lex-agentic-social'
@@ -212,7 +212,7 @@ clarification cooldown are expected decisions.
 
 ## Development
 
-The Gemfile uses sibling checkouts of Data, LLM, MCP and the LLM extension when present. Pull request checks use the same pinned LLM revision for CI and security while the keyword chat helper awaits publication. Other installations resolve the gemspec dependencies from RubyGems. Ruby 4.1 preview development installs compile SQLite against the active preview ABI.
+The Gemfile uses sibling checkouts of Data, MCP and the LLM extension when present. Pull request checks pin those supported companions for CI and security; `legion-llm` resolves from RubyGems through the gemspec. Ruby 4.1 preview development installs compile SQLite against the active preview ABI.
 
 ```bash
 bundle install

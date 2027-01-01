@@ -18,25 +18,25 @@ module Legion
                 Output structured reasoning, not opinions. Be concise.
               PROMPT
 
-              extend Legion::LLM::Helper
+              extend Legion::Logging::Helper
 
               module_function
 
               def evaluate_action(action:, description:, foundations:, **)
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
-                unless llm_connected?
+                unless Legion::LLM.started?
                   log.debug("[moral_reasoning] inference skipped action=#{__method__} reason=unavailable")
                   return
                 end
-                log.debug("[moral_reasoning] inference action=#{__method__} tools=false")
+                log.debug("[moral_reasoning] inference action=#{__method__} tools=default")
 
                 prompt = build_evaluate_action_prompt(action: action, description: description, foundations: foundations)
                 log.unknown("action=gaia_llm_call source=lex-agentic-social operation=#{__method__} api=chat " \
                             "input_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize} foundation_count=#{foundations.size}")
-                response = llm_chat(
+                response = Legion::LLM.chat(
                   message: prompt, system: SYSTEM_PROMPT,
                   caller: { extension: 'lex-agentic-social', mode: :moral_reasoning },
-                  debate: false, tools: [], tool_choice: { mode: :none }
+                  debate: false
                 )
                 unless completed?(response: response)
                   log.warn("[moral_reasoning] inference action=#{__method__} reason=incomplete_response")
@@ -58,19 +58,19 @@ module Legion
 
               def resolve_dilemma(dilemma_description:, options:, framework:, **)
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
-                unless llm_connected?
+                unless Legion::LLM.started?
                   log.debug("[moral_reasoning] inference skipped action=#{__method__} reason=unavailable")
                   return
                 end
-                log.debug("[moral_reasoning] inference action=#{__method__} tools=false")
+                log.debug("[moral_reasoning] inference action=#{__method__} tools=default")
 
                 prompt = build_resolve_dilemma_prompt(dilemma_description: dilemma_description, options: options, framework: framework)
                 log.unknown("action=gaia_llm_call source=lex-agentic-social operation=#{__method__} api=chat " \
                             "input_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize} option_count=#{options.size}")
-                response = llm_chat(
+                response = Legion::LLM.chat(
                   message: prompt, system: SYSTEM_PROMPT,
                   caller: { extension: 'lex-agentic-social', mode: :moral_reasoning },
-                  debate: false, tools: [], tool_choice: { mode: :none }
+                  debate: false
                 )
                 unless completed?(response: response)
                   log.warn("[moral_reasoning] inference action=#{__method__} reason=incomplete_response")
